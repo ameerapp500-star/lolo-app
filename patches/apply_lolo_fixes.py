@@ -863,7 +863,7 @@ Path(car_screen_path).write_text(car_source)
 print("Corrected VirtualDisplay flags and added FLAG_PRESENTATION validation")
 
 
-// AUTHORITATIVE FINAL FIX (2026-11-29):
+# AUTHORITATIVE FINAL FIX (2026-11-29):
 # Google's Android for Cars "Draw maps" sample creates the VirtualDisplay
 # with flags=0. The previous final override incorrectly added PRESENTATION
 # and OWN_CONTENT_ONLY and then rejected displays without FLAG_PRESENTATION.
