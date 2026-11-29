@@ -1,18 +1,18 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-# This app's in-car entry point is MapsCarAppService (Car App Library),
-# declared as androidx.car.app.category.NAVIGATION. It is NOT a templated
-# media app. Declaring "media" here causes Android Auto to expose/bind the
-# legacy AutoService MediaBrowserService, whose root intentionally contains
-# only Radio and Music. Keep the media service code intact for compatibility,
-# but advertise only the template car-app entry point to Android Auto.
+# Advertise both Android Auto entry types:
+# - template: the actual Car App Library UI (MapsCarAppService / NAVIGATION)
+# - media: retain compatibility with Android Auto installations that only
+#   surfaced the app after the media declaration (as observed in Fix 4).
+# The template service remains explicitly registered below; do not remove it.
 desc = Path("app/src/main/res/xml/automotive_app_desc.xml")
 desc.parent.mkdir(parents=True, exist_ok=True)
 desc.write_text(
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
     '    <uses name="template" />\n'
+    '    <uses name="media" />\n'
     '</automotiveApp>\n',
     encoding="utf-8",
 )
@@ -46,12 +46,12 @@ if "androidx.car.app.CarAppService" not in actions:
 if "androidx.car.app.category.NAVIGATION" not in categories:
     raise SystemExit("MapsCarAppService is not registered as a navigation car app")
 
-# Verify the descriptor no longer routes the app as a media-only entry.
+# Verify both advertised entry types are present in the packaged descriptor.
 desc_root = ET.parse(desc).getroot()
 uses = [x.get("name") for x in desc_root.findall("uses")]
-if uses != ["template"]:
-    raise SystemExit("Android Auto descriptor must advertise template only; found: " + repr(uses))
-print("Android Auto entry corrected: template-only descriptor -> MapsCarAppService (NAVIGATION)")
+if uses != ["template", "media"]:
+    raise SystemExit("Android Auto descriptor must advertise template + media; found: " + repr(uses))
+print("Android Auto descriptor verified: template + media; NAVIGATION CarAppService is present")
 
 
 # The Android Auto SurfaceContainer owns the supplied Surface. The app must
