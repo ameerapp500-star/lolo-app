@@ -63,7 +63,7 @@ car_source = car_path.read_text()
 car_source = "\n".join(
     line for line in car_source.splitlines()
     if "ownedSurface" not in line
-) + "\\n"
+) + "\n"
 if "surfaceDpi, surface, 0);" not in car_source:
     raise SystemExit("Expected Android Auto VirtualDisplay flags=0 not present")
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
