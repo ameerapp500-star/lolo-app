@@ -52,6 +52,18 @@ jobs:
       - name: Apply Lolo fixes to extracted source
         working-directory: extracted/car-screens-main
         run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("$GITHUB_WORKSPACE/patches/apply_lolo_fixes.py")
+          s = p.read_text()
+          old = 'old_callback = """    private final SurfaceCallback surfaceCallback = new SurfaceCallback() {'
+          new = 'old_callback = """  private final SurfaceCallback surfaceCallback = new SurfaceCallback() {'
+          if old in s:
+              s = s.replace(old, new, 1)
+          elif new not in s:
+              raise SystemExit("Expected CarWebScreen callback matcher not found")
+          p.write_text(s)
+          PY
           python3 "$GITHUB_WORKSPACE/patches/apply_lolo_fixes.py"
           python3 "$GITHUB_WORKSPACE/patches/fix_android_auto_entry.py"
 
