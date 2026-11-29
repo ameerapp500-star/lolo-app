@@ -60,7 +60,7 @@ print("Android Auto entry corrected: template-only descriptor -> MapsCarAppServi
 # cleanup pass; that can invalidate the host's projection surface.
 car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 car_source = car_path.read_text()
-car_source = "\\n".join(
+car_source = "\n".join(
     line for line in car_source.splitlines()
     if "ownedSurface" not in line
 ) + "\\n"
