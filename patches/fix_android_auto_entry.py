@@ -52,3 +52,28 @@ uses = [x.get("name") for x in desc_root.findall("uses")]
 if uses != ["template"]:
     raise SystemExit("Android Auto descriptor must advertise template only; found: " + repr(uses))
 print("Android Auto entry corrected: template-only descriptor -> MapsCarAppService (NAVIGATION)")
+
+
+# The Android Auto SurfaceContainer owns the supplied Surface. The app must
+# release only its VirtualDisplay/Presentation, never the host Surface itself.
+# An earlier override reintroduced ownedSurface.release() after a correct
+# cleanup pass; that can invalidate the host's projection surface.
+car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
+car_source = car_path.read_text()
+car_source = "\\n".join(
+    line for line in car_source.splitlines()
+    if "ownedSurface" not in line
+) + "\\n"
+if "surfaceDpi, surface, 0);" not in car_source:
+    raise SystemExit("Expected Android Auto VirtualDisplay flags=0 not present")
+cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
+cb_end = car_source.find("  };", cb_start)
+if cb_start < 0 or cb_end < 0:
+    raise SystemExit("CarWebScreen SurfaceCallback block missing")
+callback = car_source[cb_start:cb_end]
+if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in callback:
+    raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
+if "ownedSurface" in car_source:
+    raise SystemExit("Host-owned Surface must not be released by the app")
+car_path.write_text(car_source)
+print("Verified host-owned Surface is not released; VirtualDisplay flags and callback lifecycle are safe")
