@@ -385,6 +385,7 @@ patch_if_present(car_screen_path,
       Display display = virtualDisplay.getDisplay();""",
     """      if (virtualDisplay == null) {
         Log.e("AmeerCarWeb", "createVirtualDisplay returned null");
+        detach();
         return;
       }
       Display display = virtualDisplay.getDisplay();
