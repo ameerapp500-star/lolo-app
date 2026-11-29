@@ -863,16 +863,16 @@ print("Corrected VirtualDisplay flags and added FLAG_PRESENTATION validation")
 
 
 // AUTHORITATIVE FINAL FIX (2026-11-29):
-// Google's Android for Cars "Draw maps" sample creates the VirtualDisplay
-// with flags=0. The previous final override incorrectly added PRESENTATION
-// and OWN_CONTENT_ONLY and then rejected displays without FLAG_PRESENTATION.
-// This prevented the documented SurfaceContainer -> VirtualDisplay ->
-// Presentation rendering path from starting on some Android Auto hosts.
-// Also release every Surface delivered by SurfaceCallback as required by API.
+# Google's Android for Cars "Draw maps" sample creates the VirtualDisplay
+# with flags=0. The previous final override incorrectly added PRESENTATION
+# and OWN_CONTENT_ONLY and then rejected displays without FLAG_PRESENTATION.
+# This prevented the documented SurfaceContainer -> VirtualDisplay ->
+# Presentation rendering path from starting on some Android Auto hosts.
+# Also release every Surface delivered by SurfaceCallback as required by API.
 car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
 car_source = Path(car_screen_path).read_text()
 car_source = re.sub(
-    r"surfaceDpi, surface,\\s*DisplayManager\\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\\s*\\|\\s*DisplayManager\\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY\\);",
+    r"surfaceDpi, surface,\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\s*\|\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY\);",
     "surfaceDpi, surface, 0);",
     car_source,
     count=1
