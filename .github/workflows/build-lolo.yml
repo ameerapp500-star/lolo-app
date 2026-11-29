@@ -54,7 +54,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("$GITHUB_WORKSPACE/patches/apply_lolo_fixes.py")
+          p = Path(__import__("os").environ["GITHUB_WORKSPACE"]) / "patches/apply_lolo_fixes.py"
           s = p.read_text()
           old = 'old_callback = """    private final SurfaceCallback surfaceCallback = new SurfaceCallback() {'
           new = 'old_callback = """  private final SurfaceCallback surfaceCallback = new SurfaceCallback() {'
