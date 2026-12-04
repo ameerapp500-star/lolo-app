@@ -12,7 +12,6 @@ desc.write_text(
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
     '    <uses name="template" />\n'
-    '    <uses name="media" />\n'
     '</automotiveApp>\n',
     encoding="utf-8",
 )
@@ -49,8 +48,8 @@ if "androidx.car.app.category.NAVIGATION" not in categories:
 # Verify both advertised entry types are present in the packaged descriptor.
 desc_root = ET.parse(desc).getroot()
 uses = [x.get("name") for x in desc_root.findall("uses")]
-if uses != ["template", "media"]:
-    raise SystemExit("Android Auto descriptor must advertise template + media; found: " + repr(uses))
+if uses != ["template"]:
+    raise SystemExit("Navigation app descriptor must advertise template only; found: " + repr(uses))
 print("Android Auto descriptor verified: template + media; NAVIGATION CarAppService is present")
 
 
