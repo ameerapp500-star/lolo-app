@@ -60,10 +60,9 @@ print("Android Auto descriptor verified: template + media; NAVIGATION CarAppServ
 # cleanup pass; that can invalidate the host's projection surface.
 car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 car_source = car_path.read_text()
-car_source = "\n".join(
-    line for line in car_source.splitlines()
-    if "ownedSurface" not in line
-) + "\n"
+# SurfaceCallback documentation requires releasing each Surface instance
+# received from SurfaceContainer. apply_lolo_fixes.py stores that instance and
+# releases it after Presentation and VirtualDisplay teardown. Preserve cleanup.
 if "surfaceDpi, surface, 0);" not in car_source:
     raise SystemExit("Expected Android Auto VirtualDisplay flags=0 not present")
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
@@ -73,7 +72,7 @@ if cb_start < 0 or cb_end < 0:
 callback = car_source[cb_start:cb_end]
 if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in callback:
     raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
-if "ownedSurface" in car_source:
-    raise SystemExit("Host-owned Surface must not be released by the app")
+if "ownedSurface.release()" not in car_source:
+    raise SystemExit("SurfaceCallback Surface instance is not released after teardown")
 car_path.write_text(car_source)
-print("Verified host-owned Surface is not released; VirtualDisplay flags and callback lifecycle are safe")
+print("Verified SurfaceCallback Surface release, VirtualDisplay flags, and callback lifecycle")
