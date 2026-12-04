@@ -1,20 +1,23 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-# Advertise both Android Auto entry types:
-# - template: the actual Car App Library UI (MapsCarAppService / NAVIGATION)
-# - media: retain compatibility with Android Auto installations that only
-#   surfaced the app after the media declaration (as observed in Fix 4).
-# The template service remains explicitly registered below; do not remove it.
+# This project launches its custom UI through the Navigation CarAppService.
+# Normalize every resource source set so a debug/release overlay cannot restore
+# the legacy media declaration and route Android Auto into AutoService.
 desc = Path("app/src/main/res/xml/automotive_app_desc.xml")
-desc.parent.mkdir(parents=True, exist_ok=True)
-desc.write_text(
+desc_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
+if desc not in desc_paths:
+    desc_paths.append(desc)
+descriptor_text = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
     '    <uses name="template" />\n'
-    '</automotiveApp>\n',
-    encoding="utf-8",
+    '</automotiveApp>\n'
 )
+for descriptor_path in desc_paths:
+    descriptor_path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor_path.write_text(descriptor_text, encoding="utf-8")
+print("Normalized Android Auto descriptor resources:", len(desc_paths))
 
 manifest_path = Path("app/src/main/AndroidManifest.xml")
 if not manifest_path.exists():
@@ -45,11 +48,13 @@ if "androidx.car.app.CarAppService" not in actions:
 if "androidx.car.app.category.NAVIGATION" not in categories:
     raise SystemExit("MapsCarAppService is not registered as a navigation car app")
 
-# Verify both advertised entry types are present in the packaged descriptor.
-desc_root = ET.parse(desc).getroot()
-uses = [x.get("name") for x in desc_root.findall("uses")]
-if uses != ["template"]:
-    raise SystemExit("Navigation app descriptor must advertise template only; found: " + repr(uses))
+# Verify every source-set descriptor advertises template only.
+for descriptor_path in desc_paths:
+    desc_root = ET.parse(descriptor_path).getroot()
+    uses = [x.get("name") for x in desc_root.findall("uses")]
+    if uses != ["template"]:
+        raise SystemExit("Navigation app descriptor must advertise template only: "
+                         + str(descriptor_path) + " found " + repr(uses))
 print("Android Auto descriptor verified: template + media; NAVIGATION CarAppService is present")
 
 
