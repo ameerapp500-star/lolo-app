@@ -1,9 +1,9 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-# This project launches its custom UI through the Navigation CarAppService.
-# Normalize every resource source set so a debug/release overlay cannot restore
-# the legacy media declaration and route Android Auto into AutoService.
+# This project exposes both a template CarAppService and a MediaBrowserService.
+# Advertise both capabilities so Android Auto can discover the template UI and
+# the existing media service without replacing either entry point.
 desc = Path("app/src/main/res/xml/automotive_app_desc.xml")
 desc_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
 if desc not in desc_paths:
@@ -11,6 +11,7 @@ if desc not in desc_paths:
 descriptor_text = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
+    '    <uses name="media" />\n'
     '    <uses name="template" />\n'
     '</automotiveApp>\n'
 )
@@ -48,14 +49,14 @@ if "androidx.car.app.CarAppService" not in actions:
 if "androidx.car.app.category.NAVIGATION" not in categories:
     raise SystemExit("MapsCarAppService is not registered as a navigation car app")
 
-# Verify every source-set descriptor advertises template only.
+# Verify every source-set descriptor advertises both implemented capabilities.
 for descriptor_path in desc_paths:
     desc_root = ET.parse(descriptor_path).getroot()
     uses = [x.get("name") for x in desc_root.findall("uses")]
-    if uses != ["template"]:
-        raise SystemExit("Navigation app descriptor must advertise template only: "
+    if uses != ["media", "template"]:
+        raise SystemExit("Android Auto descriptor must advertise media and template: "
                          + str(descriptor_path) + " found " + repr(uses))
-print("Android Auto descriptor verified: template + media; NAVIGATION CarAppService is present")
+print("Android Auto descriptor verified: media + template; NAVIGATION CarAppService is present")
 
 
 # Validate the rendering path against Google's official VirtualDisplay + Presentation sample.

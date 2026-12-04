@@ -87,6 +87,30 @@ jobs:
         working-directory: extracted/car-screens-main
         run: gradle :app:assembleDebug
 
+      - name: Verify final APK Android Auto registration and signature
+        working-directory: extracted/car-screens-main
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+          "$AAPT" dump xmltree "$APK" res/xml/automotive_app_desc.xml | tee /tmp/lolo-descriptor-check.txt
+          grep -q 'name="media"' /tmp/lolo-descriptor-check.txt
+          grep -q 'name="template"' /tmp/lolo-descriptor-check.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | tee /tmp/lolo-manifest-check.txt
+          grep -q 'MapsCarAppService' /tmp/lolo-manifest-check.txt
+          grep -q 'androidx.car.app.CarAppService' /tmp/lolo-manifest-check.txt
+          grep -q 'androidx.car.app.category.NAVIGATION' /tmp/lolo-manifest-check.txt
+          grep -q 'AutoService' /tmp/lolo-manifest-check.txt
+          grep -q 'android.media.browse.MediaBrowserService' /tmp/lolo-manifest-check.txt
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
+          echo "FINAL APK CHECKS PASSED"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
