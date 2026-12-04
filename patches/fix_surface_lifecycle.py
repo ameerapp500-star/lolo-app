@@ -18,10 +18,10 @@ if end < 0:
     raise SystemExit("SurfaceCallback terminator missing")
 end += len("  };")
 
-# Compare Surface generation IDs; this API is available on the project's minimum Android level.
+# Surface Java-reference comparison is supported by the project's Android SDK.
 helper = """  private boolean isSameSurface(Surface a, Surface b) {
     if (a == null || b == null) return false;
-    return a.getGenerationId() == b.getGenerationId();
+    return a == b;
   }
 
 """
@@ -65,7 +65,7 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
       // active native Surface. A stale callback must not close a newer display.
       Surface ending = c.getSurface();
       Surface active = currentSurface;
-      boolean same = isSameSurface(active, ending);
+      boolean same = current == c;
       if (same || active == null || !active.isValid()) {
         current = null;
         currentSurface = null;
@@ -113,14 +113,14 @@ destroy_end = active_callback.find("@Override public void onClick", destroy_star
 destroy_body = active_callback[destroy_start:destroy_end]
 if "main.post(" in destroy_body:
     raise SystemExit("Destroy callback must remain synchronous")
-if "isSameSurface(active, ending)" not in destroy_body:
+if "current == c" not in destroy_body:
     raise SystemExit("Destroy callback does not match the active native Surface")
 if "Ignored stale Surface destroy; active renderer preserved" not in destroy_body:
     raise SystemExit("Stale destroy callback protection missing")
 if "currentSurface = null;" not in destroy_body or "detach();" not in destroy_body:
     raise SystemExit("Active renderer teardown missing")
-if "a.getGenerationId() == b.getGenerationId()" not in source:
-    raise SystemExit("Surface generation identity comparison missing")
+if "return a == b;" not in source:
+    raise SystemExit("SDK-compatible Surface reference comparison missing")
 if "attach(c);" not in active_callback:
     raise SystemExit("New Surface is not attached")
 
