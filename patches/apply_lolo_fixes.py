@@ -792,72 +792,50 @@ print("FINAL Android Auto VirtualDisplay flags=0 applied (official Android for C
 
 
 # Final Android Auto callback scheduling correction.
-
-# AppManager dispatches SurfaceCallback UI events on the main thread.
-# Do not defer surface attach/detach: the host may invalidate the supplied
-# Surface before a posted attach runs, leaving the car screen permanently blank.
+# Locate the callback structurally rather than matching whitespace-sensitive text.
+# AppManager delivers these callbacks on the main thread, so attach/detach must
+# run synchronously to avoid using a Surface after the host invalidates it.
 car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
 car_source = Path(car_screen_path).read_text()
-old_callback = """    private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
-      @Override public void onSurfaceAvailable(SurfaceContainer c) {
-        main.post(() -> {
-          current = c;
-          Log.i("AmeerCarWeb", "Surface available: " + c.getWidth() + "x" + c.getHeight());
-          attach(c);
-        });
+callback_start = car_source.find("private final SurfaceCallback surfaceCallback")
+if callback_start < 0:
+    raise SystemExit("SurfaceCallback declaration missing during final normalization")
+callback_end = car_source.find("};", callback_start)
+if callback_end < 0:
+    raise SystemExit("SurfaceCallback terminator missing during final normalization")
+callback_end += 2
+line_start = car_source.rfind("\\n", 0, callback_start) + 1
+indent = car_source[line_start:callback_start]
+callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
+    @Override public void onSurfaceAvailable(SurfaceContainer c) {
+      current = c;
+      Log.i("AmeerCarWeb", "Surface available on main thread: " + c.getWidth() + "x" + c.getHeight());
+      attach(c);
+    }
+    @Override public void onSurfaceDestroyed(SurfaceContainer c) {
+      if (current != c) {
+        Log.i("AmeerCarWeb", "Ignoring stale surface-destroy callback");
+        return;
       }
-      @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-        main.post(() -> {
-          if (current != c) {
-            Log.i("AmeerCarWeb", "Ignoring stale surface-destroy callback");
-            return;
-          }
-          Log.i("AmeerCarWeb", "Active surface destroyed");
-          current = null;
-          detach();
-        });
-      }
-      @Override public void onClick(float x, float y) {
-        main.post(() -> dispatchTap(x, y));
-      }
-      @Override public void onScroll(float dx, float dy) {
-        main.post(() -> scrollContent(dx, dy));
-      }
-      @Override public void onFling(float vx, float vy) {
-        main.post(() -> flingContent(vx, vy));
-      }
-    };"""
-new_callback = """    private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
-      @Override public void onSurfaceAvailable(SurfaceContainer c) {
-        current = c;
-        Log.i("AmeerCarWeb", "Surface available on main thread: " + c.getWidth() + "x" + c.getHeight());
-        attach(c);
-      }
-      @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-        if (current != c) {
-          Log.i("AmeerCarWeb", "Ignoring stale surface-destroy callback");
-          return;
-        }
-        Log.i("AmeerCarWeb", "Active surface destroyed on main thread");
-        current = null;
-        detach();
-      }
-      @Override public void onClick(float x, float y) {
-        main.post(() -> dispatchTap(x, y));
-      }
-      @Override public void onScroll(float dx, float dy) {
-        main.post(() -> scrollContent(dx, dy));
-      }
-      @Override public void onFling(float vx, float vy) {
-        main.post(() -> flingContent(vx, vy));
-      }
-    };"""
-if old_callback not in car_source:
-    raise SystemExit("Expected SurfaceCallback block not found; refusing unsafe edit")
-car_source = car_source.replace(old_callback, new_callback, 1)
+      Log.i("AmeerCarWeb", "Active surface destroyed on main thread");
+      current = null;
+      detach();
+    }
+    @Override public void onClick(float x, float y) {
+      main.post(() -> dispatchTap(x, y));
+    }
+    @Override public void onScroll(float dx, float dy) {
+      main.post(() -> scrollContent(dx, dy));
+    }
+    @Override public void onFling(float vx, float vy) {
+      main.post(() -> flingContent(vx, vy));
+    }
+  };"""
+callback_block = "\\n".join(indent + line if line else line for line in callback_block.split("\\n"))
+car_source = car_source[:callback_start] + callback_block + car_source[callback_end:]
 Path(car_screen_path).write_text(car_source)
-print("Surface attach/detach now runs synchronously on the documented main thread")
-
+print("SurfaceCallback normalized structurally; no whitespace-sensitive matching")
+ 
 # FINAL CORRECTION: Presentation.show() requires Display.FLAG_PRESENTATION.
 # Build 60 forced flags=0, which creates a non-presentation virtual display.
 # Android throws InvalidDisplayException when Presentation.show() is called on it.
