@@ -76,16 +76,60 @@ if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in ca
 if "releaseTarget.release()" not in callback or "ending.release()" not in callback:
     raise SystemExit("Every Android Auto Surface must be released after its VirtualDisplay is detached")
 
-# SurfaceContainer is deserialized from Bundleable for each callback; object identity
-# is not stable between onSurfaceAvailable and onSurfaceDestroyed. The host sends
-# lifecycle callbacks on the main thread, so a destroy event tears down the active
-# rendering pipeline instead of comparing two independently reconstructed objects.
-old_destroy_guard = "if (current == c) {"
-if old_destroy_guard not in car_source:
-    raise SystemExit("Expected unstable SurfaceContainer identity guard was not found")
-car_source = car_source.replace(old_destroy_guard, "if (current != null) {", 1)
-if "if (current == c) {" in car_source:
-    raise SystemExit("Unstable SurfaceContainer identity comparison remains")
+# SurfaceContainer instances are reconstructed across the host boundary, so
+# Java object identity is not a reliable key. More importantly, onSurfaceAvailable
+# can be delivered again while an earlier surface is being replaced. Never let a
+# delayed destroy callback tear down a newer, still-valid active Surface.
+destroy_sig = "@Override public void onSurfaceDestroyed(SurfaceContainer c) {"
+click_sig = "@Override public void onClick(float x, float y) {"
+destroy_start = car_source.find(destroy_sig)
+click_start = car_source.find(click_sig, destroy_start)
+if destroy_start < 0 or click_start < 0:
+    raise SystemExit("Surface destroy/click callback boundaries not found")
+destroy_line_start = car_source.rfind("\n", 0, destroy_start) + 1
+click_line_start = car_source.rfind("\n", 0, click_start) + 1
+indent = car_source[destroy_line_start:destroy_start]
+destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
+  final Surface ending = c.getSurface();
+  // AndroidX says the host destroys this Surface after this callback returns.
+  // Defer teardown until then: an older destroy event must not close a newer,
+  // still-valid surface that has already arrived through onSurfaceAvailable.
+  main.post(() -> {
+    Surface active = currentSurface;
+    boolean sameInstance = active != null && active == ending;
+    boolean activeDestroyed = active == null || !active.isValid();
+    if (sameInstance || activeDestroyed) {
+      current = null;
+      detach();
+      currentSurface = null;
+      try {
+        if (active != null) active.release();
+        Log.i("AmeerCarWeb", "Active Android Auto Surface destroyed and released");
+      } catch (Exception e) {
+        Log.w("AmeerCarWeb", "Active Surface release failed", e);
+      }
+    } else {
+      Log.i("AmeerCarWeb", "Ignoring stale destroy callback; active Surface remains valid");
+    }
+    if (ending != null && ending != active) {
+      try {
+        ending.release();
+        Log.i("AmeerCarWeb", "Released callback Surface instance");
+      } catch (Exception e) {
+        Log.w("AmeerCarWeb", "Callback Surface release failed", e);
+      }
+    }
+  });
+}"""
+destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
+car_source = car_source[:destroy_line_start] + destroy_callback + car_source[click_line_start:]
+callback_start = car_source.find(destroy_sig)
+callback_end = car_source.find(click_sig, callback_start)
+callback = car_source[callback_start:callback_end]
+if "main.post(() -> {" not in callback or "active.isValid()" not in callback:
+    raise SystemExit("Deferred Surface validity guard did not apply")
+if "Ignoring stale destroy callback" not in callback or "if (current != null)" in callback:
+    raise SystemExit("Stale destroy callback protection failed validation")
 
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
