@@ -18,11 +18,10 @@ if end < 0:
     raise SystemExit("SurfaceCallback terminator missing")
 end += len("  };")
 
-# Add a native-surface comparison helper once. Surface.isSameSurface is API 29+.
+# Compare Surface generation IDs; this API is available on the project's minimum Android level.
 helper = """  private boolean isSameSurface(Surface a, Surface b) {
     if (a == null || b == null) return false;
-    if (Build.VERSION.SDK_INT >= 29) return Surface.isSameSurface(a, b);
-    return a == b;
+    return a.getGenerationId() == b.getGenerationId();
   }
 
 """
@@ -120,8 +119,8 @@ if "Ignored stale Surface destroy; active renderer preserved" not in destroy_bod
     raise SystemExit("Stale destroy callback protection missing")
 if "currentSurface = null;" not in destroy_body or "detach();" not in destroy_body:
     raise SystemExit("Active renderer teardown missing")
-if "Surface.isSameSurface(a, b)" not in source:
-    raise SystemExit("Native Surface identity comparison missing")
+if "a.getGenerationId() == b.getGenerationId()" not in source:
+    raise SystemExit("Surface generation identity comparison missing")
 if "attach(c);" not in active_callback:
     raise SystemExit("New Surface is not attached")
 
