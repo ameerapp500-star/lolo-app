@@ -115,8 +115,8 @@ source = source[:attach_start] + attach_block + source[attach_end:]
 cb_start = source.find(start_token)
 cb_end = source.find("  };", cb_start)
 cb = source[cb_start:cb_end]
-if "previous.release()" not in cb or "active.release()" not in cb or "ending.release()" not in cb:
-    raise SystemExit("Surface release lifecycle validation failed")
+if "previous.release()" not in cb or "active.release()" not in cb or "ownsActive" not in cb or "Ignoring stale Android Auto Surface" not in cb:
+    raise SystemExit("Surface ownership and release lifecycle validation failed")
 if "ending == active" in cb or "current == c" in cb:
     raise SystemExit("Unreliable wrapper identity comparison remains")
 if "main.post(() -> {" in cb:
