@@ -1,9 +1,9 @@
 from pathlib import Path
 
-# AndroidX AppManager dispatches SurfaceCallback UI events on the main thread.
-# onSurfaceDestroyed is a synchronous lifetime boundary: the host destroys its
-# SurfaceContainer immediately after the callback returns. Never post teardown.
-# SurfaceContainer is Bundleable and Java object identity is not a lifecycle key.
+# AndroidX Surface callbacks are delivered on the main thread. The host may
+# deliver a destroy callback for an older Surface after a replacement Surface
+# has already become active. Match the underlying native Surface (not wrapper
+# or SurfaceContainer Java identity) before tearing down the current renderer.
 path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 if not path.exists():
     raise SystemExit("CarWebScreen.java missing")
@@ -13,23 +13,37 @@ start_token = "private final SurfaceCallback surfaceCallback = new SurfaceCallba
 start = source.find(start_token)
 if start < 0:
     raise SystemExit("SurfaceCallback declaration missing")
-
 end = source.find("  };", start)
 if end < 0:
     raise SystemExit("SurfaceCallback terminator missing")
 end += len("  };")
 
+# Add a native-surface comparison helper once. Surface.isSameSurface is API 29+.
+helper = """  private boolean isSameSurface(Surface a, Surface b) {
+    if (a == null || b == null) return false;
+    if (Build.VERSION.SDK_INT >= 29) return Surface.isSameSurface(a, b);
+    return a == b;
+  }
+
+"""
+if "private boolean isSameSurface(Surface a, Surface b)" not in source:
+    insert_at = source.find(start_token)
+    line_start = source.rfind("\n", 0, insert_at) + 1
+    source = source[:line_start] + helper + source[line_start:]
+    start = source.find(start_token)
+    end = source.find("  };", start) + len("  };")
+
 line_start = source.rfind("\n", 0, start) + 1
 indent = source[line_start:start]
 callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
     @Override public void onSurfaceAvailable(SurfaceContainer c) {
-      // This callback can repeat when size/DPI changes without a destroy event.
-      // Detach the old renderer before replacing its Surface wrapper.
       Surface incoming = c.getSurface();
       Surface previous = currentSurface;
       if (previous != null) {
+        // A replacement can reuse the same native Surface through a new wrapper.
+        boolean same = isSameSurface(previous, incoming);
         detach();
-        if (previous != incoming) {
+        if (!same) {
           try {
             previous.release();
             Log.i("AmeerCarWeb", "Released replaced Android Auto Surface");
@@ -40,7 +54,7 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
       }
       current = c;
       currentSurface = incoming;
-      Log.i("AmeerCarWeb", "Surface available on main thread: "
+      Log.i("AmeerCarWeb", "Surface available: "
           + c.getWidth() + "x" + c.getHeight()
           + " dpi=" + c.getDpi()
           + " valid=" + (incoming != null && incoming.isValid()));
@@ -48,19 +62,32 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
     }
 
     @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-      // AppManager guarantees these callbacks run on the main thread. The host
-      // destroys this container after this method returns, so teardown MUST be
-      // synchronous. Do not compare SurfaceContainer/Surface object identities:
-      // both are reconstructed across the host Bundle boundary.
-      Surface ending = currentSurface;
-      current = null;
-      currentSurface = null;
-      detach();
-      try {
-        if (ending != null) ending.release();
-        Log.i("AmeerCarWeb", "Destroyed active Android Auto Surface synchronously");
-      } catch (Exception e) {
-        Log.w("AmeerCarWeb", "Destroyed Surface release failed", e);
+      // Only destroy the renderer if this callback belongs to the currently
+      // active native Surface. A stale callback must not close a newer display.
+      Surface ending = c.getSurface();
+      Surface active = currentSurface;
+      boolean same = isSameSurface(active, ending);
+      if (same || active == null || !active.isValid()) {
+        current = null;
+        currentSurface = null;
+        detach();
+        try {
+          if (active != null) active.release();
+          Log.i("AmeerCarWeb", "Active Android Auto Surface destroyed and released");
+        } catch (Exception e) {
+          Log.w("AmeerCarWeb", "Active Surface release failed", e);
+        }
+        if (!same && ending != null) {
+          try { ending.release(); } catch (Exception ignored) {}
+        }
+      } else {
+        // This destroy event is for an older Surface; preserve the live renderer.
+        try {
+          if (ending != null) ending.release();
+          Log.i("AmeerCarWeb", "Ignored stale Surface destroy; active renderer preserved");
+        } catch (Exception e) {
+          Log.w("AmeerCarWeb", "Stale Surface release failed", e);
+        }
       }
     }
 
@@ -77,29 +104,26 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
 callback = "\n".join(indent + line if line else line for line in callback.split("\n"))
 source = source[:line_start] + callback + source[end:]
 
-# The active callback must never defer teardown or use unstable identity checks.
+# Verify the exact final callback contract; fail the build if the stale-event
+# protection is accidentally removed by another patch stage.
 cb_start = source.find(start_token)
 cb_end = source.find("  };", cb_start)
 active_callback = source[cb_start:cb_end]
 destroy_start = active_callback.find("onSurfaceDestroyed")
 destroy_end = active_callback.find("@Override public void onClick", destroy_start)
-destroy_body = active_callback[destroy_start:destroy_end if destroy_end >= 0 else len(active_callback)]
+destroy_body = active_callback[destroy_start:destroy_end]
 if "main.post(" in destroy_body:
-    raise SystemExit("Destroy callback still defers lifecycle teardown")
-if "current == c" in active_callback or "active == ending" in active_callback:
-    raise SystemExit("Unstable callback identity comparison remains")
-if "ending.release()" not in active_callback:
-    raise SystemExit("The active Surface from onSurfaceAvailable is not released")
-if "currentSurface = null;" not in active_callback:
-    raise SystemExit("Active Surface reference is not cleared on destruction")
-if "detach();" not in active_callback:
-    raise SystemExit("Renderer teardown missing from Surface destruction")
-
-# Validate that every replacement tears down the old display before releasing
-# its Surface and that the Presentation is attached to the active display.
-if "if (previous != incoming)" not in active_callback:
-    raise SystemExit("Repeated-available Surface replacement guard missing")
+    raise SystemExit("Destroy callback must remain synchronous")
+if "isSameSurface(active, ending)" not in destroy_body:
+    raise SystemExit("Destroy callback does not match the active native Surface")
+if "Ignored stale Surface destroy; active renderer preserved" not in destroy_body:
+    raise SystemExit("Stale destroy callback protection missing")
+if "currentSurface = null;" not in destroy_body or "detach();" not in destroy_body:
+    raise SystemExit("Active renderer teardown missing")
+if "Surface.isSameSurface(a, b)" not in source:
+    raise SystemExit("Native Surface identity comparison missing")
 if "attach(c);" not in active_callback:
     raise SystemExit("New Surface is not attached")
+
 path.write_text(source)
-print("Applied synchronous Android Auto Surface lifecycle fix")
+print("Applied and verified native-Surface-aware lifecycle protection")
