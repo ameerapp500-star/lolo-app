@@ -804,7 +804,7 @@ callback_end = car_source.find("};", callback_start)
 if callback_end < 0:
     raise SystemExit("SurfaceCallback terminator missing during final normalization")
 callback_end += 2
-line_start = car_source.rfind("\\n", 0, callback_start) + 1
+line_start = car_source.rfind("\n", 0, callback_start) + 1
 indent = car_source[line_start:callback_start]
 callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
     @Override public void onSurfaceAvailable(SurfaceContainer c) {
@@ -831,7 +831,7 @@ callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceC
       main.post(() -> flingContent(vx, vy));
     }
   };"""
-callback_block = "\\n".join(indent + line if line else line for line in callback_block.split("\\n"))
+callback_block = "\n".join(indent + line if line else line for line in callback_block.split("\n"))
 car_source = car_source[:callback_start] + callback_block + car_source[callback_end:]
 Path(car_screen_path).write_text(car_source)
 print("SurfaceCallback normalized structurally; no whitespace-sensitive matching")
