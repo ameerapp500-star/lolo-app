@@ -920,7 +920,7 @@ car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
 car_source = Path(car_screen_path).read_text()
 import re as _re
 car_source, count = _re.subn(
-    r'surfaceDpi, surface,\\s*DisplayManager\\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\\s*\\|\\s*DisplayManager\\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY\\);',
+    r'surfaceDpi, surface,\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\s*\|\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY\);',
     'surfaceDpi, surface, 0);',
     car_source,
     count=1
