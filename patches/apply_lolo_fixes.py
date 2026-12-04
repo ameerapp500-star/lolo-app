@@ -928,14 +928,14 @@ print("AndroidX SurfaceCallback Surface release lifecycle applied")
 car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
 car_source = Path(car_screen_path).read_text()
 import re as _final_re
-calls = list(_final_re.finditer(r"createVirtualDisplay\\s*\\((.*?)\\);", car_source, _final_re.S))
+calls = list(_final_re.finditer(r"createVirtualDisplay\s*\((.*?)\);", car_source, _final_re.S))
 if not calls:
     raise SystemExit("No createVirtualDisplay call found in CarWebScreen")
 for match in reversed(calls):
     body = match.group(1)
     body2, n = _final_re.subn(
-        r"(surfaceDpi\\s*,\\s*surface\\s*,)\\s*[^,\\n]+(?:\\s*\\|\\s*DisplayManager\\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)?",
-        r"\\1 DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION",
+        r"(surfaceDpi\s*,\s*surface\s*,)\s*[^,\n]+(?:\s*\|\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)?",
+        r"\1 DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION",
         body,
         count=1
     )
@@ -955,7 +955,7 @@ if "VirtualDisplay is missing FLAG_PRESENTATION" not in car_source:
     car_source = car_source.replace(display_line, guard, 1)
 Path(car_screen_path).write_text(car_source)
 if not _final_re.search(
-    r"createVirtualDisplay\\s*\\([^;]*?surfaceDpi\\s*,\\s*surface\\s*,\\s*DisplayManager\\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\\s*\\)",
+    r"createVirtualDisplay\s*\([^;]*?surfaceDpi\s*,\s*surface\s*,\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\s*\)",
     car_source,
     _final_re.S
 ):
