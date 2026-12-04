@@ -54,17 +54,17 @@ if uses != ["template", "media"]:
 print("Android Auto descriptor verified: template + media; NAVIGATION CarAppService is present")
 
 
-# The Android Auto SurfaceContainer owns the supplied Surface. The app must
-# release only its VirtualDisplay/Presentation, never the host Surface itself.
-# An earlier override reintroduced ownedSurface.release() after a correct
-# cleanup pass; that can invalidate the host's projection surface.
+# Validate the rendering path against Android's Presentation contract.
+# Presentation.show() rejects displays without FLAG_PRESENTATION. Therefore
+# the VirtualDisplay must be created with VIRTUAL_DISPLAY_FLAG_PRESENTATION.
 car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 car_source = car_path.read_text()
-# SurfaceCallback documentation requires releasing each Surface instance
-# received from SurfaceContainer. apply_lolo_fixes.py stores that instance and
-# releases it after Presentation and VirtualDisplay teardown. Preserve cleanup.
-if "surfaceDpi, surface, 0);" not in car_source:
-    raise SystemExit("Expected Android Auto VirtualDisplay flags=0 not present")
+if "surfaceDpi, surface, 0);" in car_source:
+    raise SystemExit("Invalid VirtualDisplay flags=0: Presentation.show() requires FLAG_PRESENTATION")
+if "surfaceDpi, surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION" not in car_source:
+    raise SystemExit("VirtualDisplay is not configured as a presentation display")
+if "Virtual display missing FLAG_PRESENTATION" not in car_source:
+    raise SystemExit("Runtime FLAG_PRESENTATION validation is missing")
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
 cb_end = car_source.find("  };", cb_start)
 if cb_start < 0 or cb_end < 0:
@@ -74,5 +74,26 @@ if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in ca
     raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
 if "ownedSurface.release()" not in car_source:
     raise SystemExit("SurfaceCallback Surface instance is not released after teardown")
+
+# WebView.destroy() must happen only after detaching it from its parent ViewGroup.
+old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
+new_cleanup = '''    try {
+      if (web != null) {
+        web.stopLoading();
+        if (root != null) root.removeView(web);
+        web.destroy();
+      }
+    } catch (Exception e) {
+      Log.w("AmeerCarWeb", "WebView cleanup failed", e);
+    }
+    web = null;
+    try { if (root != null && customView != null) root.removeView(customView); } catch (Exception ignored) {}
+    customView = null;
+    customCb = null;'''
+if old_cleanup not in car_source:
+    raise SystemExit("Expected WebView detach/destroy cleanup block not found")
+car_source = car_source.replace(old_cleanup, new_cleanup, 1)
+if car_source.index("root.removeView(web)") > car_source.index("web.destroy()"):
+    raise SystemExit("WebView is still destroyed before removal from its parent")
 car_path.write_text(car_source)
-print("Verified SurfaceCallback Surface release, VirtualDisplay flags, and callback lifecycle")
+print("Verified Presentation display flag, Surface lifecycle, and safe WebView teardown")
