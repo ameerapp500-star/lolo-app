@@ -54,20 +54,30 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
   }
 
   @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-    Surface ending = c.getSurface();
     Surface active = currentSurface;
+
+    // A size/DPI update can deliver a replacement Surface before the old
+    // container's destroy callback arrives. Never let that stale callback
+    // tear down the replacement display.
+    boolean ownsActive = current == c || (active != null && c.getSurface() == active);
+    if (!ownsActive) {
+      Log.i("AmeerCarWeb", "Ignoring stale Android Auto Surface destroy callback");
+      return;
+    }
+
     current = null;
     currentSurface = null;
-
-    // Stop rendering synchronously: the host destroys this container after
-    // this callback returns. Release every Surface wrapper owned by this app.
     detach();
-    try {
-      if (active != null) active.release();
-      if (ending != null && ending != active) ending.release();
-      Log.i("AmeerCarWeb", "Android Auto Surface detached and released");
-    } catch (Exception e) {
-      Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
+
+    // Release only the Surface instance acquired by onSurfaceAvailable.
+    // getSurface() here is not a second ownership transfer.
+    if (active != null) {
+      try {
+        active.release();
+        Log.i("AmeerCarWeb", "Android Auto active Surface detached and released");
+      } catch (Exception e) {
+        Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
+      }
     }
   }
 
