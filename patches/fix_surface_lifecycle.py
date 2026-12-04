@@ -81,7 +81,10 @@ source = source[:line_start] + callback + source[end:]
 cb_start = source.find(start_token)
 cb_end = source.find("  };", cb_start)
 active_callback = source[cb_start:cb_end]
-if "main.post(" in active_callback[active_callback.find("onSurfaceDestroyed"):]:
+destroy_start = active_callback.find("onSurfaceDestroyed")
+destroy_end = active_callback.find("@Override public void onClick", destroy_start)
+destroy_body = active_callback[destroy_start:destroy_end if destroy_end >= 0 else len(active_callback)]
+if "main.post(" in destroy_body:
     raise SystemExit("Destroy callback still defers lifecycle teardown")
 if "current == c" in active_callback or "active == ending" in active_callback:
     raise SystemExit("Unstable callback identity comparison remains")
