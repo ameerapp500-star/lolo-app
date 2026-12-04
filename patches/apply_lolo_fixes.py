@@ -620,19 +620,6 @@ service_source = service_source.replace(
 )
 Path(service_path).write_text(service_source)
 
-# Match the official Android for Cars virtual-display example: use flags=0.
-# The host Surface is already configured by Android Auto; adding PRESENTATION
-# and OWN_CONTENT_ONLY can prevent the supplied surface from displaying.
-car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
-car_source = Path(car_screen_path).read_text()
-old_surface_flags = """surfaceDpi, surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-              | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);"""
-if old_surface_flags not in car_source:
-    raise SystemExit("Could not find Android Auto virtual-display flags")
-car_source = car_source.replace(old_surface_flags, "surfaceDpi, surface, 0);", 1)
-Path(car_screen_path).write_text(car_source)
-print("Restored original car UI and corrected Android Auto surface flags")
-
 # Harden Android Auto surface lifecycle
 # thread, ignore stale destroy callbacks, and avoid tearing down a newer surface.
 car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
@@ -772,24 +759,6 @@ if "Ignoring stale surface-available callback" not in car_source:
     car_source = car_source.replace(attach_signature, guard_text, 1)
 Path(car_screen_path).write_text(car_source)
 print("Android Auto SurfaceContainer lifecycle serialized and stale callbacks ignored")
-
-# FINAL OVERRIDE: follow Google's documented Android for Cars rendering pattern.
-# The host Surface is rendered through a VirtualDisplay + Presentation with flags=0.
-# Do not re-add PRESENTATION/OWN_CONTENT_ONLY here; that contradicted the official sample.
-car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
-car_source = Path(car_screen_path).read_text()
-import re
-car_source, count = re.subn(
-    r"surfaceDpi, surface, DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\s*\|\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY\);",
-    "surfaceDpi, surface, 0);",
-    car_source,
-    count=1
-)
-if count == 0 and "surfaceDpi, surface, 0);" not in car_source:
-    raise SystemExit("Could not enforce documented Android Auto virtual-display flags=0")
-Path(car_screen_path).write_text(car_source)
-print("FINAL Android Auto VirtualDisplay flags=0 applied (official Android for Cars pattern)")
-
 
 # Final Android Auto callback scheduling correction.
 # Locate the callback structurally rather than matching whitespace-sensitive text.
