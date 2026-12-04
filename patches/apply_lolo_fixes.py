@@ -845,14 +845,14 @@ if "private Surface currentSurface;" not in car_source:
     field_anchor = "  private SurfaceContainer current;"
     if field_anchor not in car_source:
         raise SystemExit("SurfaceContainer field anchor missing")
-    car_source = car_source.replace(field_anchor, field_anchor + "\\n  private Surface currentSurface;", 1)
+    car_source = car_source.replace(field_anchor, field_anchor + "\n  private Surface currentSurface;", 1)
 
 callback_start = car_source.find("private final SurfaceCallback surfaceCallback")
 callback_end = car_source.find("  };", callback_start)
 if callback_start < 0 or callback_end < 0:
     raise SystemExit("SurfaceCallback block missing while applying Surface release fix")
 callback_end += 4
-line_start = car_source.rfind("\\n", 0, callback_start) + 1
+line_start = car_source.rfind("\n", 0, callback_start) + 1
 indent = car_source[line_start:callback_start]
 callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
     @Override public void onSurfaceAvailable(SurfaceContainer c) {
@@ -861,8 +861,7 @@ callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceC
       if (previous != null && previous != incoming) {
         detach();
         try {
-          if (previous.isValid()) previous.release();
-          else previous.release();
+          previous.release();
           Log.i("AmeerCarWeb", "Released previous Android Auto Surface");
         } catch (Exception e) {
           Log.w("AmeerCarWeb", "Previous Surface release failed", e);
@@ -907,7 +906,7 @@ callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceC
       main.post(() -> flingContent(vx, vy));
     }
   };"""
-callback_block = "\\n".join(indent + line if line else line for line in callback_block.split("\\n"))
+callback_block = "\n".join(indent + line if line else line for line in callback_block.split("\n"))
 car_source = car_source[:callback_start] + callback_block + car_source[callback_end:]
 if "currentSurface.release()" not in car_source and "releaseTarget.release()" not in car_source:
     raise SystemExit("Surface release lifecycle patch did not apply")
