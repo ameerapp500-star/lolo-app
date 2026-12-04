@@ -72,8 +72,11 @@ if cb_start < 0 or cb_end < 0:
 callback = car_source[cb_start:cb_end]
 if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in callback:
     raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
-if "ownedSurface.release()" not in car_source:
-    raise SystemExit("SurfaceCallback Surface instance is not released after teardown")
+# SurfaceContainer.getSurface() is supplied and owned by the Android Auto host.
+# The app must not release that host-owned Surface; release only app-created
+# VirtualDisplay resources during detach().
+if "ownedSurface.release()" in car_source:
+    raise SystemExit("App must not release Android Auto host-owned Surface")
 
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
