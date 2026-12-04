@@ -59,18 +59,18 @@ for descriptor_path in desc_paths:
 print("Android Auto descriptor verified: media + template; NAVIGATION CarAppService is present")
 
 
-# Validate the rendering path against Google's official VirtualDisplay + Presentation sample.
-# The Android for Cars sample uses flags=0; do not force FLAG_PRESENTATION.
+# Presentation.show() requires the backing display to advertise FLAG_PRESENTATION.
+# This app explicitly creates an android.app.Presentation, so flags=0 is invalid.
 car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 car_source = car_path.read_text()
-# Validate the flags argument of the actual createVirtualDisplay call only.
-# Other references/imports/constants elsewhere in the class are not the call's flags.
 import re
 display_calls = re.findall(r"createVirtualDisplay\s*\((.*?)\);", car_source, re.S)
 if not display_calls:
     raise SystemExit("CarWebScreen has no createVirtualDisplay call")
-if not any(re.search(r"surfaceDpi\s*,\s*surface\s*,\s*0\s*$", call.strip()) for call in display_calls):
-    raise SystemExit("createVirtualDisplay must pass flags=0 as in Google's official sample")
+if not any(re.search(r"surfaceDpi\s*,\s*surface\s*,\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\s*$", call.strip()) for call in display_calls):
+    raise SystemExit("createVirtualDisplay must set VIRTUAL_DISPLAY_FLAG_PRESENTATION for Presentation.show()")
+if "Display.FLAG_PRESENTATION" not in car_source:
+    raise SystemExit("CarWebScreen must verify the runtime display presentation flag")
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
 cb_end = car_source.find("  };", cb_start)
 if cb_start < 0 or cb_end < 0:
