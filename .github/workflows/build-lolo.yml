@@ -1,4 +1,5 @@
 name: Build APK
+# Rebuild after normalizing the Lolo Android Auto surface patch sequence.
 
 on:
   push:
