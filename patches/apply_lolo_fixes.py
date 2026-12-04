@@ -467,6 +467,32 @@ Path(car_screen_path).write_text(car_source)
 
 print("Android Auto surface compatibility correction applied")
 
+# FINAL, authoritative Android Auto Presentation contract.
+# Several historical compatibility blocks above may rewrite the VirtualDisplay
+# flags. Normalize once, after every legacy patch has run, so the final source
+# cannot regress to flags=0 before Presentation.show().
+car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
+car_source = Path(car_screen_path).read_text()
+wrong = "surfaceDpi, surface, 0);"
+right = ("surfaceDpi, surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION"
+         " | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);")
+if wrong in car_source:
+    car_source = car_source.replace(wrong, right)
+if right not in car_source:
+    raise SystemExit("FINAL CHECK: Presentation VirtualDisplay flags were not applied")
+display_line = "      Display display = virtualDisplay.getDisplay();"
+validation = """      Display display = virtualDisplay.getDisplay();
+      if ((display.getFlags() & Display.FLAG_PRESENTATION) == 0) {
+        throw new IllegalStateException("Virtual display missing FLAG_PRESENTATION");
+      }"""
+if "Virtual display missing FLAG_PRESENTATION" not in car_source:
+    if display_line not in car_source:
+        raise SystemExit("FINAL CHECK: cannot locate VirtualDisplay display acquisition")
+    car_source = car_source.replace(display_line, validation, 1)
+Path(car_screen_path).write_text(car_source)
+print("FINAL CHECK: VirtualDisplay is a presentation display before Presentation.show()")
+
+
 # Final surface lifecycle correction:
 # SurfaceContainer.getSurface() belongs to the Android Auto host. Never release
 # that Surface from the app. Also ignore late destroy callbacks for an older
