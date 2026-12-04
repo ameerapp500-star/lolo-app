@@ -59,7 +59,7 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
     // A size/DPI update can deliver a replacement Surface before the old
     // container's destroy callback arrives. Never let that stale callback
     // tear down the replacement display.
-    boolean ownsActive = current == c || (active != null && c.getSurface() == active);
+    boolean ownsActive = active != null && c.getSurface() == active;
     if (!ownsActive) {
       Log.i("AmeerCarWeb", "Ignoring stale Android Auto Surface destroy callback");
       return;
