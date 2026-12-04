@@ -297,9 +297,17 @@ for permission in ("android.permission.FOREGROUND_SERVICE", "android.permission.
 
 manifest_tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 
-descriptor = Path("app/src/main/res/xml/automotive_app_desc.xml")
-descriptor.parent.mkdir(parents=True, exist_ok=True)
-descriptor.write_text('<?xml version="1.0" encoding="utf-8"?>\n<automotiveApp>\n    <uses name="template" />\n</automotiveApp>\n')
+# Normalize every source-set copy, including debug/release overlays. Android
+# resource merging gives variant resources precedence over main resources.
+descriptor_content = '<?xml version="1.0" encoding="utf-8"?>\n<automotiveApp>\n    <uses name="template" />\n</automotiveApp>\n'
+descriptor_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
+main_descriptor = Path("app/src/main/res/xml/automotive_app_desc.xml")
+if main_descriptor not in descriptor_paths:
+    descriptor_paths.append(main_descriptor)
+for descriptor in descriptor_paths:
+    descriptor.parent.mkdir(parents=True, exist_ok=True)
+    descriptor.write_text(descriptor_content, encoding="utf-8")
+print("Normalized Android Auto descriptor resources:", len(descriptor_paths))
 
 # Fix the Android Auto NavigationTemplate pan action configuration only.
 car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
