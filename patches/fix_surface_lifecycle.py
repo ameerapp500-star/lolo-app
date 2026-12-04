@@ -1,8 +1,5 @@
 from pathlib import Path
 
-# Keep Android Auto's host-owned Surface alive. The app owns the VirtualDisplay,
-# Presentation and WebView, but must not release the Surface supplied by the host.
-# A stale destroy callback must never tear down a newer active renderer.
 path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 if not path.exists():
     raise SystemExit("CarWebScreen.java missing")
@@ -22,19 +19,35 @@ indent = source[line_start:start]
 callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
   @Override public void onSurfaceAvailable(SurfaceContainer c) {
     Surface incoming = c.getSurface();
+    Surface previous = currentSurface;
+
+    // The host can send a new SurfaceContainer when size or DPI changes.
+    // Tear down the old display before releasing its Surface wrapper.
+    detach();
+    if (previous != null && previous != incoming) {
+      try {
+        previous.release();
+        Log.i("AmeerCarWeb", "Released replaced Android Auto Surface");
+      } catch (Exception e) {
+        Log.w("AmeerCarWeb", "Previous Surface release failed", e);
+      }
+    }
+
+    current = c;
+    currentSurface = incoming;
     if (incoming == null || !incoming.isValid()
         || c.getWidth() <= 0 || c.getHeight() <= 0 || c.getDpi() <= 0) {
       Log.e("AmeerCarWeb", "Host supplied an invalid car Surface");
-      current = c;
-      currentSurface = incoming;
-      detach();
+      current = null;
+      currentSurface = null;
+      if (incoming != null && incoming != previous) {
+        try { incoming.release(); } catch (Exception ignored) {}
+      } else if (incoming != null) {
+        try { incoming.release(); } catch (Exception ignored) {}
+      }
       return;
     }
 
-    // attach() performs the one required teardown before creating the new
-    // VirtualDisplay. Do not detach twice and never release the host Surface.
-    current = c;
-    currentSurface = incoming;
     Log.i("AmeerCarWeb", "Surface available: " + c.getWidth() + "x" + c.getHeight()
         + " dpi=" + c.getDpi() + " valid=true");
     attach(c);
@@ -43,18 +56,19 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
   @Override public void onSurfaceDestroyed(SurfaceContainer c) {
     Surface ending = c.getSurface();
     Surface active = currentSurface;
+    current = null;
+    currentSurface = null;
 
-    // Compare the actual Surface, not SurfaceContainer wrapper identity.
-    // A delayed callback for an older Surface must not stop the active display.
-    if (active != null && ending == active) {
-      Log.i("AmeerCarWeb", "Active Android Auto Surface destroyed");
-      current = null;
-      currentSurface = null;
-      detach();
-    } else {
-      Log.i("AmeerCarWeb", "Ignoring stale Surface destroy callback; active renderer preserved");
+    // Stop rendering synchronously: the host destroys this container after
+    // this callback returns. Release every Surface wrapper owned by this app.
+    detach();
+    try {
+      if (active != null) active.release();
+      if (ending != null && ending != active) ending.release();
+      Log.i("AmeerCarWeb", "Android Auto Surface detached and released");
+    } catch (Exception e) {
+      Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
     }
-    // Surface ownership remains with Android Auto; only release our display.
   }
 
   @Override public void onClick(float x, float y) {
@@ -70,33 +84,35 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
 callback = "\n".join(indent + line if line else line for line in callback.split("\n"))
 source = source[:line_start] + callback + source[end:]
 
-# The old helper used a Java reference comparison but the callback now compares
-# the exact active Surface directly; remove the unused helper if it exists.
-helper_start = source.find("  private boolean isSameSurface(Surface a, Surface b) {")
-if helper_start >= 0:
-    helper_end = source.find("\n  }", helper_start)
-    if helper_end < 0:
-        raise SystemExit("Could not remove obsolete Surface comparison helper")
-    source = source[:helper_start] + source[helper_end + 4:]
+# attach() is called only from onSurfaceAvailable. The callback now performs
+# the teardown before replacing/releasing the old Surface, so do not detach twice.
+attach_start = source.find("  private void attach(SurfaceContainer c) {")
+if attach_start < 0:
+    raise SystemExit("attach method missing")
+attach_end = source.find("\n  private ", attach_start + 10)
+if attach_end < 0:
+    raise SystemExit("attach method boundary missing")
+attach_block = source[attach_start:attach_end]
+if "    detach();\n" not in attach_block:
+    raise SystemExit("Expected attach teardown line missing")
+attach_block = attach_block.replace("    detach();\n", "", 1)
+attach_block = attach_block.replace("    Surface surface = c.getSurface();", "    Surface surface = currentSurface;", 1)
+if "Surface surface = currentSurface;" not in attach_block:
+    raise SystemExit("attach does not use the exact Surface received by callback")
+source = source[:attach_start] + attach_block + source[attach_end:]
 
+# Surface wrappers delivered to callbacks must be released by the app.
 cb_start = source.find(start_token)
 cb_end = source.find("  };", cb_start)
-active_callback = source[cb_start:cb_end]
-destroy_start = active_callback.find("onSurfaceDestroyed")
-destroy_end = active_callback.find("@Override public void onClick", destroy_start)
-destroy_body = active_callback[destroy_start:destroy_end]
-if "ending == active" not in destroy_body:
-    raise SystemExit("Active Surface identity check missing")
-if "current == c" in destroy_body:
-    raise SystemExit("Unreliable SurfaceContainer identity check remains")
-if ".release()" in destroy_body:
-    raise SystemExit("Host-owned Surface must not be released by the app")
-if "Ignoring stale Surface destroy callback" not in destroy_body:
-    raise SystemExit("Stale callback protection missing")
-if "attach(c);" not in active_callback:
-    raise SystemExit("New Surface is not attached")
-if "private boolean isSameSurface" in source:
-    raise SystemExit("Obsolete Surface helper remains")
+cb = source[cb_start:cb_end]
+if "previous.release()" not in cb or "active.release()" not in cb or "ending.release()" not in cb:
+    raise SystemExit("Surface release lifecycle validation failed")
+if "ending == active" in cb or "current == c" in cb:
+    raise SystemExit("Unreliable wrapper identity comparison remains")
+if "main.post(() -> {" in cb:
+    raise SystemExit("Surface teardown must complete before callback returns")
+if "Surface surface = currentSurface;" not in source:
+    raise SystemExit("VirtualDisplay is not using the callback Surface instance")
 
 path.write_text(source)
-print("Applied host-Surface-safe lifecycle and stale-destroy protection")
+print("Applied synchronous Surface lifecycle: detach, release, and reuse exact callback Surface")
