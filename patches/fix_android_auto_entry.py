@@ -76,6 +76,17 @@ if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in ca
 if "releaseTarget.release()" not in callback or "ending.release()" not in callback:
     raise SystemExit("Every Android Auto Surface must be released after its VirtualDisplay is detached")
 
+# SurfaceContainer is deserialized from Bundleable for each callback; object identity
+# is not stable between onSurfaceAvailable and onSurfaceDestroyed. The host sends
+# lifecycle callbacks on the main thread, so a destroy event tears down the active
+# rendering pipeline instead of comparing two independently reconstructed objects.
+old_destroy_guard = "if (current == c) {"
+if old_destroy_guard not in car_source:
+    raise SystemExit("Expected unstable SurfaceContainer identity guard was not found")
+car_source = car_source.replace(old_destroy_guard, "if (current != null) {", 1)
+if "if (current == c) {" in car_source:
+    raise SystemExit("Unstable SurfaceContainer identity comparison remains")
+
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
 new_cleanup = '''    try {
