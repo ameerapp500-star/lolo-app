@@ -54,17 +54,14 @@ if uses != ["template", "media"]:
 print("Android Auto descriptor verified: template + media; NAVIGATION CarAppService is present")
 
 
-# Validate the rendering path against Android's Presentation contract.
-# Presentation.show() rejects displays without FLAG_PRESENTATION. Therefore
-# the VirtualDisplay must be created with VIRTUAL_DISPLAY_FLAG_PRESENTATION.
+# Validate the rendering path against Google's official VirtualDisplay + Presentation sample.
+# The Android for Cars sample uses flags=0; do not force FLAG_PRESENTATION.
 car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 car_source = car_path.read_text()
-if "surfaceDpi, surface, 0);" in car_source:
-    raise SystemExit("Invalid VirtualDisplay flags=0: Presentation.show() requires FLAG_PRESENTATION")
-if "surfaceDpi, surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION" not in car_source:
-    raise SystemExit("VirtualDisplay is not configured as a presentation display")
-if "Virtual display missing FLAG_PRESENTATION" not in car_source:
-    raise SystemExit("Runtime FLAG_PRESENTATION validation is missing")
+if "surfaceDpi, surface, 0);" not in car_source:
+    raise SystemExit("VirtualDisplay must use the documented flags=0 configuration")
+if "DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION" in car_source:
+    raise SystemExit("Unexpected forced PRESENTATION flag; official sample uses flags=0")
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
 cb_end = car_source.find("  };", cb_start)
 if cb_start < 0 or cb_end < 0:
@@ -72,11 +69,8 @@ if cb_start < 0 or cb_end < 0:
 callback = car_source[cb_start:cb_end]
 if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in callback:
     raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
-# SurfaceContainer.getSurface() is supplied and owned by the Android Auto host.
-# The app must not release that host-owned Surface; release only app-created
-# VirtualDisplay resources during detach().
-if "ownedSurface.release()" in car_source:
-    raise SystemExit("App must not release Android Auto host-owned Surface")
+if "releaseTarget.release()" not in callback or "ending.release()" not in callback:
+    raise SystemExit("Every Android Auto Surface must be released after its VirtualDisplay is detached")
 
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
