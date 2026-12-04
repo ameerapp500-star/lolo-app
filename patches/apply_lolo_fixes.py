@@ -835,5 +835,85 @@ elif "Virtual display missing FLAG_PRESENTATION" not in car_source:
 Path(car_screen_path).write_text(car_source)
 print("Corrected VirtualDisplay flags and added FLAG_PRESENTATION validation")
 
+# Correct SurfaceCallback ownership per the AndroidX Car App Library contract.
+# Each Surface delivered by onSurfaceAvailable must be released by the app.
+# Release the old Surface only after its VirtualDisplay is detached, and release
+# the active Surface after the host's onSurfaceDestroyed callback.
+car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
+car_source = Path(car_screen_path).read_text()
+if "private Surface currentSurface;" not in car_source:
+    field_anchor = "  private SurfaceContainer current;"
+    if field_anchor not in car_source:
+        raise SystemExit("SurfaceContainer field anchor missing")
+    car_source = car_source.replace(field_anchor, field_anchor + "\\n  private Surface currentSurface;", 1)
+
+callback_start = car_source.find("private final SurfaceCallback surfaceCallback")
+callback_end = car_source.find("  };", callback_start)
+if callback_start < 0 or callback_end < 0:
+    raise SystemExit("SurfaceCallback block missing while applying Surface release fix")
+callback_end += 4
+line_start = car_source.rfind("\\n", 0, callback_start) + 1
+indent = car_source[line_start:callback_start]
+callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceCallback() {
+    @Override public void onSurfaceAvailable(SurfaceContainer c) {
+      Surface incoming = c.getSurface();
+      Surface previous = currentSurface;
+      if (previous != null && previous != incoming) {
+        detach();
+        try {
+          if (previous.isValid()) previous.release();
+          else previous.release();
+          Log.i("AmeerCarWeb", "Released previous Android Auto Surface");
+        } catch (Exception e) {
+          Log.w("AmeerCarWeb", "Previous Surface release failed", e);
+        }
+      }
+      current = c;
+      currentSurface = incoming;
+      Log.i("AmeerCarWeb", "Surface available: " + c.getWidth() + "x" + c.getHeight()
+          + " dpi=" + c.getDpi() + " valid=" + (incoming != null && incoming.isValid()));
+      attach(c);
+    }
+    @Override public void onSurfaceDestroyed(SurfaceContainer c) {
+      Surface ending = c.getSurface();
+      if (current == c) {
+        current = null;
+        detach();
+        Surface releaseTarget = currentSurface;
+        currentSurface = null;
+        try {
+          if (releaseTarget != null) releaseTarget.release();
+          if (ending != null && ending != releaseTarget) ending.release();
+          Log.i("AmeerCarWeb", "Released destroyed Android Auto Surface");
+        } catch (Exception e) {
+          Log.w("AmeerCarWeb", "Destroyed Surface release failed", e);
+        }
+      } else if (ending != null && ending != currentSurface) {
+        try {
+          ending.release();
+          Log.i("AmeerCarWeb", "Released stale Android Auto Surface");
+        } catch (Exception e) {
+          Log.w("AmeerCarWeb", "Stale Surface release failed", e);
+        }
+      }
+    }
+    @Override public void onClick(float x, float y) {
+      main.post(() -> dispatchTap(x, y));
+    }
+    @Override public void onScroll(float dx, float dy) {
+      main.post(() -> scrollContent(dx, dy));
+    }
+    @Override public void onFling(float vx, float vy) {
+      main.post(() -> flingContent(vx, vy));
+    }
+  };"""
+callback_block = "\\n".join(indent + line if line else line for line in callback_block.split("\\n"))
+car_source = car_source[:callback_start] + callback_block + car_source[callback_end:]
+if "currentSurface.release()" not in car_source and "releaseTarget.release()" not in car_source:
+    raise SystemExit("Surface release lifecycle patch did not apply")
+Path(car_screen_path).write_text(car_source)
+print("AndroidX SurfaceCallback Surface release lifecycle applied")
+
+
 
 
