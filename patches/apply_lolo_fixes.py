@@ -913,41 +913,31 @@ if "currentSurface.release()" not in car_source and "releaseTarget.release()" no
 Path(car_screen_path).write_text(car_source)
 print("AndroidX SurfaceCallback Surface release lifecycle applied")
 
-# Match Google's official NavigationTemplate VirtualDisplay + Presentation sample.
-# The sample uses flags=0; FLAG_PRESENTATION is not required for Presentation.show().
+# Final deterministic normalization: the active VirtualDisplay call must use flags=0.
+# Remove stale validators left by older patch blocks; inspect the actual call, not
+# unrelated constants or comments elsewhere in the Java file.
 car_screen_path = "app/src/main/java/com/carscreens/app/CarWebScreen.java"
 car_source = Path(car_screen_path).read_text()
-import re as _re
-car_source, count = _re.subn(
-    r'surfaceDpi, surface,\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\s*\|\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY\);',
-    'surfaceDpi, surface, 0);',
+import re as _final_re
+calls = list(_final_re.finditer(r"createVirtualDisplay\s*\((.*?)\);", car_source, _final_re.S))
+if not calls:
+    raise SystemExit("No createVirtualDisplay call found in CarWebScreen")
+for match in reversed(calls):
+    body = match.group(1)
+    body2, n = _final_re.subn(r"(surfaceDpi\s*,\s*surface\s*,)\s*[^,\n]+(?:\s*\|\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)?", r"\1 0", body, count=1)
+    if n:
+        car_source = car_source[:match.start(1)] + body2 + car_source[match.end(1):]
+        break
+else:
+    raise SystemExit("Could not set createVirtualDisplay flags argument to 0")
+# Remove obsolete FLAG_PRESENTATION runtime guard, which contradicts the flags=0 sample.
+car_source = _final_re.sub(
+    r"\s*if\s*\(\(display\.getFlags\(\)\s*&\s*Display\.FLAG_PRESENTATION\)\s*==\s*0\)\s*\{\s*throw new IllegalStateException\([^;]*;\s*\}",
+    "",
     car_source,
-    count=1
+    flags=_final_re.S
 )
-if count != 1:
-    if "surfaceDpi, surface, 0);" not in car_source:
-        raise SystemExit("Could not normalize VirtualDisplay flags to Google's documented flags=0")
-old_check = '''      Display display = virtualDisplay.getDisplay();
-      Log.i("AmeerCarWeb", "Car virtual display created: " + surfaceWidth + "x" + surfaceHeight
-          + " dpi=" + surfaceDpi + " display=" + display.getDisplayId()
-          + " flags=" + display.getFlags());
-      if ((display.getFlags() & Display.FLAG_PRESENTATION) == 0) {
-        throw new IllegalStateException("Virtual display missing FLAG_PRESENTATION; flags=" + display.getFlags());
-      }'''
-new_check = '''      Display display = virtualDisplay.getDisplay();
-      Log.i("AmeerCarWeb", "Car virtual display created: " + surfaceWidth + "x" + surfaceHeight
-          + " dpi=" + surfaceDpi + " display=" + display.getDisplayId()
-          + " flags=" + display.getFlags());'''
-if old_check in car_source:
-    car_source = car_source.replace(old_check, new_check, 1)
-elif "Virtual display missing FLAG_PRESENTATION" in car_source:
-    raise SystemExit("Unexpected presentation flag validator remains in CarWebScreen")
-if "surfaceDpi, surface, 0);" not in car_source:
-    raise SystemExit("VirtualDisplay flags=0 correction was not applied")
 Path(car_screen_path).write_text(car_source)
-print("VirtualDisplay now matches Google's documented flags=0 Presentation sample")
-
-
-
-
-
+if not _final_re.search(r"createVirtualDisplay\s*\([^;]*?surfaceDpi\s*,\s*surface\s*,\s*0\s*\)", car_source, _final_re.S):
+    raise SystemExit("Final verification failed: createVirtualDisplay flags are not 0")
+print("Final VirtualDisplay call verified with flags=0; obsolete presentation guard removed")
