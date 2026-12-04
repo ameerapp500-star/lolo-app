@@ -58,10 +58,14 @@ print("Android Auto descriptor verified: template + media; NAVIGATION CarAppServ
 # The Android for Cars sample uses flags=0; do not force FLAG_PRESENTATION.
 car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 car_source = car_path.read_text()
-if "surfaceDpi, surface, 0);" not in car_source:
-    raise SystemExit("VirtualDisplay must use the documented flags=0 configuration")
-if "DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION" in car_source:
-    raise SystemExit("Unexpected forced PRESENTATION flag; official sample uses flags=0")
+# Validate the flags argument of the actual createVirtualDisplay call only.
+# Other references/imports/constants elsewhere in the class are not the call's flags.
+import re
+display_calls = re.findall(r"createVirtualDisplay\\s*\\((.*?)\\);", car_source, re.S)
+if not display_calls:
+    raise SystemExit("CarWebScreen has no createVirtualDisplay call")
+if not any(re.search(r"surfaceDpi\\s*,\\s*surface\\s*,\\s*0\\s*$", call.strip()) for call in display_calls):
+    raise SystemExit("createVirtualDisplay must pass flags=0 as in Google's official sample")
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
 cb_end = car_source.find("  };", cb_start)
 if cb_start < 0 or cb_end < 0:
