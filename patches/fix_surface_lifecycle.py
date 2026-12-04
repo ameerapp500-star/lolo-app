@@ -54,26 +54,18 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
   }
 
   @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-    Surface active = currentSurface;
-
-    // A size/DPI update can deliver a replacement Surface before the old
-    // container's destroy callback arrives. Never let that stale callback
-    // tear down the replacement display.
-    boolean ownsActive = active != null && c.getSurface() == active;
-    if (!ownsActive) {
-      Log.i("AmeerCarWeb", "Ignoring stale Android Auto Surface destroy callback");
-      return;
-    }
-
+    // SurfaceContainer is reconstructed across the host IPC boundary. The
+    // Surface wrapper returned here is not a reliable Java-identity key for
+    // the exact wrapper acquired in onSurfaceAvailable().
+    Surface ending = currentSurface;
     current = null;
     currentSurface = null;
     detach();
 
-    // Release only the Surface instance acquired by onSurfaceAvailable.
-    // getSurface() here is not a second ownership transfer.
-    if (active != null) {
+    // Release the exact Surface instance retained from onSurfaceAvailable().
+    if (ending != null) {
       try {
-        active.release();
+        ending.release();
         Log.i("AmeerCarWeb", "Android Auto active Surface detached and released");
       } catch (Exception e) {
         Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
@@ -115,10 +107,10 @@ source = source[:attach_start] + attach_block + source[attach_end:]
 cb_start = source.find(start_token)
 cb_end = source.find("  };", cb_start)
 cb = source[cb_start:cb_end]
-if "previous.release()" not in cb or "active.release()" not in cb or "ownsActive" not in cb or "Ignoring stale Android Auto Surface" not in cb:
+if "previous.release()" not in cb or "ending.release()" not in cb or "currentSurface = null" not in cb:
     raise SystemExit("Surface ownership and release lifecycle validation failed")
-if "ending == active" in cb or "current == c" in cb:
-    raise SystemExit("Unreliable wrapper identity comparison remains")
+if "ownsActive" in cb or "c.getSurface() ==" in cb:
+    raise SystemExit("Destroy callback still relies on reconstructed Surface wrapper identity")
 if "main.post(() -> {" in cb:
     raise SystemExit("Surface teardown must complete before callback returns")
 if "Surface surface = currentSurface;" not in source:
