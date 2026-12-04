@@ -61,10 +61,10 @@ car_source = car_path.read_text()
 # Validate the flags argument of the actual createVirtualDisplay call only.
 # Other references/imports/constants elsewhere in the class are not the call's flags.
 import re
-display_calls = re.findall(r"createVirtualDisplay\\s*\\((.*?)\\);", car_source, re.S)
+display_calls = re.findall(r"createVirtualDisplay\s*\((.*?)\);", car_source, re.S)
 if not display_calls:
     raise SystemExit("CarWebScreen has no createVirtualDisplay call")
-if not any(re.search(r"surfaceDpi\\s*,\\s*surface\\s*,\\s*0\\s*$", call.strip()) for call in display_calls):
+if not any(re.search(r"surfaceDpi\s*,\s*surface\s*,\s*0\s*$", call.strip()) for call in display_calls):
     raise SystemExit("createVirtualDisplay must pass flags=0 as in Google's official sample")
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
 cb_end = car_source.find("  };", cb_start)
