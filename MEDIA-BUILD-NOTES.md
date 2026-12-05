@@ -1,1 +1,0 @@
-Ameer Screens Media is built from an isolated copy of the source archive on the ameer-screens-media branch. The main Lolo application on main is not modified by this variant.
