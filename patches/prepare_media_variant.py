@@ -27,7 +27,7 @@ for gradle in gradle_files:
     marker = source.find("applicationId")
     if marker >= 0:
         tail = source[marker:]
-        boundary = re.search(r"[;\\n}]", tail)
+        boundary = re.search(r"[;\n}]", tail)
         end = boundary.start() if boundary else len(tail)
         syntax = "applicationId = " if gradle.suffix == ".kts" else "applicationId "
         source = source[:marker] + syntax + '"' + APP_ID + '"' + source[marker + end:]
