@@ -286,11 +286,31 @@ callback_end = source.find("  };", callback_start)
 destroy_start = source.find("@Override public void onSurfaceDestroyed", callback_start)
 click_start = source.find("@Override public void onClick", destroy_start)
 final_destroy = source[destroy_start:click_start]
+# A late destroy notification for an older SurfaceContainer must never tear
+# down the newer active Surface/VirtualDisplay. AndroidX may replace a surface
+# before the previous container's destroy callback is delivered.
+stale_guard = """      if (current != c) {
+        Log.i("AmeerCarWeb", "Ignoring stale Surface-destroy callback; active Surface is newer");
+        return;
+      }
+"""
+if "Ignoring stale Surface-destroy callback; active Surface is newer" not in final_destroy:
+    method_open = final_destroy.find("{", final_destroy.find("onSurfaceDestroyed"))
+    if method_open < 0:
+        raise SystemExit("Cannot locate onSurfaceDestroyed method opening")
+    insert_at = destroy_start + method_open + 1
+    source = source[:insert_at] + "\\n" + stale_guard + source[insert_at:]
+    callback_start = source.find("private final SurfaceCallback surfaceCallback = new SurfaceCallback() {")
+    destroy_start = source.find("@Override public void onSurfaceDestroyed", callback_start)
+    click_start = source.find("@Override public void onClick", destroy_start)
+    final_destroy = source[destroy_start:click_start]
 for token in required_callback_tokens:
     if token not in final_destroy:
         raise SystemExit("Final Surface callback lost protection: " + token)
+if "Ignoring stale Surface-destroy callback; active Surface is newer" not in final_destroy:
+    raise SystemExit("Stale Surface-destroy callback guard missing")
 if "main.post(() -> {" in final_destroy:
     raise SystemExit("Surface teardown must not be deferred past host destruction")
 
 path.write_text(source)
-print("Aligned SurfaceCallback registration and VirtualDisplay Surface ownership with Android for Cars lifecycle")
+print("Aligned SurfaceCallback registration, stale-destroy protection, and VirtualDisplay Surface ownership")
