@@ -19,13 +19,14 @@ if destroy_start < 0 or click_start < 0:
 destroy_callback = callback[destroy_start:click_start]
 
 # fix_android_auto_entry.py owns the Surface callback implementation.
-# Do not replace it here: the old replacement performed immediate teardown
-# and undid the stale-destroy protection installed by the preceding patch.
+# Preserve its synchronous teardown: AndroidX destroys the host Surface
+# immediately after onSurfaceDestroyed returns, so VirtualDisplay and
+# Presentation must be detached before that point.
 required_callback_tokens = [
-    "main.post(() -> {",
     "Surface active = currentSurface;",
-    "boolean activeDestroyed = active == null || !active.isValid();",
+    "boolean activeInvalid = active == null || !active.isValid();",
     "Ignoring stale destroy callback",
+    "detach();",
 ]
 for token in required_callback_tokens:
     if token not in destroy_callback:
@@ -103,8 +104,7 @@ source, guard_count = re.subn(avail_pattern, avail_replacement, source, count=1)
 if guard_count != 1 and "Ignoring Surface after Screen destruction" not in source:
     raise SystemExit("onSurfaceAvailable lifecycle guard did not apply")
 
-# Final checks: this script must preserve the deferred stale-callback guard,
-# unregister on Screen destruction, and avoid rewriting Surface callback logic.
+# Final checks: preserve synchronous Surface teardown and lifecycle cleanup.
 if "Lifecycle.Event.ON_DESTROY" not in source:
     raise SystemExit("Screen lifecycle observer missing")
 if "appManager.setSurfaceCallback(null);" not in source or "screenDestroyed = true;" not in source:
@@ -117,8 +117,8 @@ final_destroy = source[destroy_start:click_start]
 for token in required_callback_tokens:
     if token not in final_destroy:
         raise SystemExit("Final Surface callback lost protection: " + token)
-if "main.post(() -> {" not in final_destroy:
-    raise SystemExit("Surface destroy teardown must remain deferred until callback returns")
+if "main.post(() -> {" in final_destroy:
+    raise SystemExit("Surface teardown must not be deferred past host destruction")
 
 path.write_text(source)
 print("Preserved deferred stale-Surface protection and added Screen lifecycle cleanup")
