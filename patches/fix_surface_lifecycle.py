@@ -24,7 +24,7 @@ destroy_callback = callback[destroy_start:click_start]
 # Presentation must be detached before that point.
 required_callback_tokens = [
     "Surface active = currentSurface;",
-    "boolean displayOwnsSurface = virtualDisplay != null && displaySurface == active;",
+    'releaseSurface(active, "Surface destroyed");',
     "currentSurface = null;",
     "detach();",
     "currentSurfaceReleased = true;",
@@ -74,19 +74,10 @@ ctor_replacement = """  CarWebScreen(CarContext context) {
           Log.w("AmeerCarWeb", "SurfaceCallback unregister failed", e);
         }
         Surface active = currentSurface;
-        boolean displayOwnsSurface = virtualDisplay != null && displaySurface == active;
-        if (displayOwnsSurface) currentSurfaceReleased = true;
         current = null;
         currentSurface = null;
         detach();
-        if (active != null && !displayOwnsSurface && !currentSurfaceReleased) {
-          try {
-            active.release();
-            Log.i("AmeerCarWeb", "Released Android Auto Surface not owned by VirtualDisplay on Screen destroy");
-          } catch (Exception e) {
-            Log.w("AmeerCarWeb", "Surface release on Screen destroy failed", e);
-          }
-        }
+        releaseSurface(active, "Screen destroyed");
         currentSurfaceReleased = true;
       }
     });
@@ -100,9 +91,7 @@ avail_pattern = r"(?m)^(\s*)@Override public void onSurfaceAvailable\(SurfaceCon
 avail_replacement = r"""\1@Override public void onSurfaceAvailable(SurfaceContainer c) {
 \1  Surface incoming = c.getSurface();
 \1  if (screenDestroyed) {
-\1    if (incoming != null) {
-\1      try { incoming.release(); } catch (Exception ignored) {}
-\1    }
+\1    releaseSurface(incoming, "Surface arrived after Screen destruction");
 \1    Log.w("AmeerCarWeb", "Ignoring Surface after Screen destruction");
 \1    return;
 \1  }"""
@@ -129,17 +118,8 @@ available_callback = callback[available_start:destroy_start]
 # must release it itself. Keep all teardown synchronous with the callback.
 ownership_block = """Surface previous = currentSurface;
       if (previous != null && previous != incoming) {
-        boolean displayOwnsPrevious = virtualDisplay != null && displaySurface == previous;
-        if (displayOwnsPrevious) currentSurfaceReleased = true;
         detach();
-        if (!displayOwnsPrevious && !currentSurfaceReleased) {
-          try {
-            previous.release();
-            Log.i("AmeerCarWeb", "Released previous Surface not owned by VirtualDisplay");
-          } catch (Exception e) {
-            Log.w("AmeerCarWeb", "Previous Surface release failed", e);
-          }
-        }
+        releaseSurface(previous, "Previous Surface replaced");
       }
       """
 # The source archive may already contain the legacy previous-Surface block.
@@ -290,12 +270,17 @@ final_destroy = source[destroy_start:click_start]
 # down the newer active Surface/VirtualDisplay. AndroidX may replace a surface
 # before the previous container's destroy callback is delivered.
 stale_guard = """      Surface destroyedSurface = c.getSurface();
-      if (destroyedSurface == null || destroyedSurface != currentSurface) {
-        Log.i("AmeerCarWeb", "Ignoring stale Surface-destroy callback; active Surface is different");
+      if (destroyedSurface == null) {
+        Log.w("AmeerCarWeb", "Surface-destroy callback had no Surface");
+        return;
+      }
+      if (destroyedSurface != currentSurface) {
+        Log.i("AmeerCarWeb", "Releasing stale Surface-destroy callback; active Surface is different");
+        releaseSurface(destroyedSurface, "Stale Surface destroyed");
         return;
       }
 """
-if "Ignoring stale Surface-destroy callback; active Surface is different" not in final_destroy:
+if "Releasing stale Surface-destroy callback; active Surface is different" not in final_destroy:
     method_open = final_destroy.find("{", final_destroy.find("onSurfaceDestroyed"))
     if method_open < 0:
         raise SystemExit("Cannot locate onSurfaceDestroyed method opening")
@@ -305,13 +290,58 @@ if "Ignoring stale Surface-destroy callback; active Surface is different" not in
     destroy_start = source.find("@Override public void onSurfaceDestroyed", callback_start)
     click_start = source.find("@Override public void onClick", destroy_start)
     final_destroy = source[destroy_start:click_start]
-for token in required_callback_tokens:
+final_callback_tokens = [
+    "Surface active = currentSurface;",
+    "currentSurface = null;",
+    "detach();",
+    'releaseSurface(active, "Surface destroyed");',
+    "currentSurfaceReleased = true;",
+]
+for token in final_callback_tokens:
     if token not in final_destroy:
-        raise SystemExit("Final Surface callback lost protection: " + token)
-if "Ignoring stale Surface-destroy callback; active Surface is different" not in final_destroy:
+        raise SystemExit("Final Surface callback lost required release: " + token)
+if "displayOwnsSurface" in final_destroy:
+    raise SystemExit("Surface teardown still skips release when VirtualDisplay owns it")
+if "Releasing stale Surface-destroy callback; active Surface is different" not in final_destroy:
     raise SystemExit("Stale Surface-destroy callback guard missing")
 if "main.post(() -> {" in final_destroy:
     raise SystemExit("Surface teardown must not be deferred past host destruction")
+if "private void releaseSurface(Surface surface, String reason)" not in source:
+    raise SystemExit("Idempotent Surface release helper missing")
+if "releasedSurfaces.put(surface, Boolean.TRUE)" not in source:
+    raise SystemExit("Surface release identity guard missing")
+if "currentSurfaceReleased = true;" in source[source.find("private void detach()"):]:
+    raise SystemExit("detach must not pretend that releasing VirtualDisplay releases its Surface")
+
+helper = """  private final java.util.IdentityHashMap<Surface, Boolean> releasedSurfaces =
+      new java.util.IdentityHashMap<>();
+
+  private void releaseSurface(Surface surface, String reason) {
+    if (surface == null) return;
+    synchronized (releasedSurfaces) {
+      if (releasedSurfaces.put(surface, Boolean.TRUE) != null) return;
+    }
+    try {
+      surface.release();
+      Log.i("AmeerCarWeb", "Released Android Auto Surface: " + reason);
+    } catch (Exception e) {
+      Log.w("AmeerCarWeb", "Android Auto Surface release failed: " + reason, e);
+    }
+  }
+
+"""
+if "private void releaseSurface(Surface surface, String reason)" not in source:
+    attach_anchor = "  private void attach(SurfaceContainer c) {"
+    if attach_anchor not in source:
+        raise SystemExit("Cannot locate attach method for Surface release helper")
+    source = source.replace(attach_anchor, helper + attach_anchor, 1)
+
+detach_release_marker = """      if (displaySurface != null && displaySurface == currentSurface) {
+        currentSurfaceReleased = true;
+      }
+"""
+if detach_release_marker in source:
+    source = source.replace(detach_release_marker, "", 1)
 
 path.write_text(source)
-print("Aligned SurfaceCallback registration, stale-destroy protection, and VirtualDisplay Surface ownership")
+print("Aligned SurfaceCallback registration, stale-destroy protection, and exact-once Surface release")
