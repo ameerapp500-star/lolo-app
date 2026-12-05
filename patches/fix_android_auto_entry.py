@@ -95,17 +95,12 @@ if "private Surface displaySurface;" not in car_source:
 if "displaySurface = surface;" not in car_source:
     car_source = car_source.replace("      Display display = virtualDisplay.getDisplay();", "      displaySurface = surface;\n      currentSurfaceReleased = false;\n      Display display = virtualDisplay.getDisplay();", 1)
 
-# Track the display Surface so teardown can release the VirtualDisplay first,
-# then explicitly release the Surface as required by SurfaceCallback.
+# Follow Android for Cars ownership: VirtualDisplay.release() releases the
+# output Surface passed to createVirtualDisplay. Never release it separately.
 old_vd_cleanup = """    try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Exception ignored) {}
     virtualDisplay = null;"""
-new_vd_cleanup = """    if (virtualDisplay != null) {
-      try { virtualDisplay.release(); } catch (Exception e) {
-        Log.w("AmeerCarWeb", "VirtualDisplay release failed", e);
-      }
-      if (displaySurface != null && displaySurface == currentSurface) {
-        currentSurfaceReleased = true;
-      }
+new_vd_cleanup = """    try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Exception e) {
+      Log.w("AmeerCarWeb", "VirtualDisplay release failed", e);
     }
     virtualDisplay = null;
     displaySurface = null;"""
@@ -133,13 +128,10 @@ destroy_line_start = car_source.rfind("\n", 0, destroy_start) + 1
 click_line_start = car_source.rfind("\n", 0, click_start) + 1
 indent = car_source[destroy_line_start:destroy_start]
 destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
-  Surface active = currentSurface;
   current = null;
   currentSurface = null;
   detach();
-  releaseSurface(active, "Surface destroyed");
-  currentSurfaceReleased = true;
-  Log.i("AmeerCarWeb", "Android Auto Surface destroyed; Presentation dismissed, VirtualDisplay released, and Surface released");
+  Log.i("AmeerCarWeb", "Android Auto Surface destroyed; Presentation dismissed and VirtualDisplay released");
 }"""
 destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
 car_source = car_source[:destroy_line_start] + destroy_callback + car_source[click_line_start:]
@@ -148,10 +140,8 @@ callback_end = car_source.find(click_sig, callback_start)
 callback = car_source[callback_start:callback_end]
 if "main.post(() -> {" in callback or "detach();" not in callback:
     raise SystemExit("Synchronous Surface teardown did not apply")
-if 'releaseSurface(active, "Surface destroyed");' not in callback or "ending.release()" in callback:
-    raise SystemExit("Explicit Surface release after VirtualDisplay teardown failed validation")
-if "currentSurfaceReleased = true;" not in callback:
-    raise SystemExit("Destroyed Surface release state is not recorded")
+if "releaseSurface(" in callback or "ending.release()" in callback:
+    raise SystemExit("Surface must only be released by VirtualDisplay.release()")
 
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
@@ -174,4 +164,22 @@ car_source = car_source.replace(old_cleanup, new_cleanup, 1)
 if car_source.index("root.removeView(web)") > car_source.index("web.destroy()"):
     raise SystemExit("WebView is still destroyed before removal from its parent")
 car_path.write_text(car_source)
-print("Verified Presentation display flag, explicit Surface release, and safe WebView teardown")
+# Normalize all host Surface ownership paths. VirtualDisplay.release() releases
+# its output Surface; direct Surface.release() here causes a double release.
+car_source = re.sub(r'\s*releaseSurface\([^;]*\);', '', car_source)
+car_source = re.sub(
+    r'\s*private final java\.util\.IdentityHashMap<Surface, Boolean> releasedSurfaces\s*=\s*new java\.util\.IdentityHashMap<>\(\);\s*private void releaseSurface\(Surface surface, String reason\) \{.*?\n  \}',
+    '',
+    car_source,
+    flags=re.S,
+)
+car_source = car_source.replace('  private boolean currentSurfaceReleased;\n', '')
+car_source = car_source.replace('      currentSurfaceReleased = false;\n', '')
+car_source = car_source.replace('      displaySurface = surface;\n', '')
+car_source = car_source.replace('    displaySurface = null;\n', '')
+if 'releaseSurface(' in car_source or 'surface.release()' in car_source:
+    raise SystemExit("Direct host Surface release remains")
+if 'virtualDisplay.release()' not in car_source:
+    raise SystemExit("VirtualDisplay teardown missing")
+car_path.write_text(car_source)
+print("Verified single-owner VirtualDisplay Surface teardown and safe WebView teardown")
