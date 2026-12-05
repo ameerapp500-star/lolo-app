@@ -33,28 +33,29 @@ jobs:
           Z=$(find . -type f -name 'ameer-screens-fixed.zip' -not -path './.git/*' | head -1)
           if [ -z "$Z" ]; then
             echo "ERROR: ameer-screens-fixed.zip not found"
+            find . -name '*.zip' -not -path './.git/*'
             exit 1
           fi
+          echo "Using $Z"
           unzip -q "$Z" -d extracted
-          S=$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -1)
-          if [ -z "$S" ]; then
-            echo "ERROR: settings.gradle not found"
-            exit 1
-          fi
+          S=$(find extracted -name settings.gradle | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          [ -z "$S" ] && { echo "ERROR: settings.gradle not found"; find extracted | head -50; exit 1; }
           D=$(dirname "$S")
-          mkdir -p extracted/media-project
-          cp -a "$D"/. extracted/media-project/
+          mkdir -p media-project
+          cp -a "$D"/. media-project/
+          echo "Prepared source from $D"
+          test -f media-project/settings.gradle
 
       - name: Prepare independent media-only app
-        working-directory: extracted/media-project
+        working-directory: media-project
         run: python3 "$GITHUB_WORKSPACE/patches/prepare_media_variant.py"
 
       - name: Build media APK
-        working-directory: extracted/media-project
+        working-directory: media-project
         run: gradle :app:assembleDebug
 
       - name: Verify media-only Android Auto registration and signature
-        working-directory: extracted/media-project
+        working-directory: media-project
         shell: bash
         run: |
           set -euo pipefail
@@ -84,5 +85,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Ameer-Screens-Media-APK
-          path: extracted/media-project/app/build/outputs/apk/debug/*.apk
+          path: media-project/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
