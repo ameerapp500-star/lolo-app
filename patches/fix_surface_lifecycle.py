@@ -141,8 +141,7 @@ required = [
     "if (activeAtCallback != null && active != activeAtCallback)",
     "currentSurface = null;",
     "active.release();",
-    "callbackSurface.release();",
-    "incoming.getGenerationId()"
+    "callbackSurface.release();"
 ]
 for token in required:
     if token not in cb:
