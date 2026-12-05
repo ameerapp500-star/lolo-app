@@ -164,8 +164,8 @@ car_source = car_source.replace(old_cleanup, new_cleanup, 1)
 if car_source.index("root.removeView(web)") > car_source.index("web.destroy()"):
     raise SystemExit("WebView is still destroyed before removal from its parent")
 car_path.write_text(car_source)
-# Normalize all host Surface ownership paths. VirtualDisplay.release() releases
-# its output Surface; direct Surface.release() here causes a double release.
+# Normalize host Surface ownership. VirtualDisplay.release() releases the
+# output Surface passed to createVirtualDisplay; do not release that Surface again.
 car_source = re.sub(r'\s*releaseSurface\([^;]*\);', '', car_source)
 car_source = re.sub(
     r'\s*private final java\.util\.IdentityHashMap<Surface, Boolean> releasedSurfaces\s*=\s*new java\.util\.IdentityHashMap<>\(\);\s*private void releaseSurface\(Surface surface, String reason\) \{.*?\n  \}',
@@ -175,16 +175,7 @@ car_source = re.sub(
 )
 car_source = car_source.replace('  private boolean currentSurfaceReleased;\n', '')
 car_source = car_source.replace('      currentSurfaceReleased = false;\n', '')
-car_source = re.sub(r'^\\s*currentSurfaceReleased = (?:true|false);\\s*
-car_source = car_source.replace('      displaySurface = surface;\n', '')
-car_source = car_source.replace('    displaySurface = null;\n', '')
-if 'releaseSurface(' in car_source or 'surface.release()' in car_source:
-    raise SystemExit("Direct host Surface release remains")
-if 'virtualDisplay.release()' not in car_source:
-    raise SystemExit("VirtualDisplay teardown missing")
-car_path.write_text(car_source)
-print("Verified single-owner VirtualDisplay Surface teardown and safe WebView teardown")
-, '', car_source, flags=re.M)
+car_source = re.sub(r'^\s*currentSurfaceReleased = (?:true|false);\s*$', '', car_source, flags=re.M)
 car_source = car_source.replace('      displaySurface = surface;\n', '')
 car_source = car_source.replace('    displaySurface = null;\n', '')
 if 'releaseSurface(' in car_source or 'surface.release()' in car_source:
