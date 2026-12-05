@@ -24,12 +24,13 @@ for gradle in gradle_files:
     if gradle.suffix not in (".gradle", ".kts"):
         continue
     source = gradle.read_text()
-    pattern = re.compile(r"\\bapplicationId\\s*(?:=\\s*)?['\\"][^'\\"]+['\\"]")
-    if pattern.search(source):
-        replacement = ('applicationId = "' if gradle.suffix == ".kts" else 'applicationId "') + APP_ID + '"'
-        source, count = pattern.subn(replacement, source, count=1)
-        if count != 1:
-            raise SystemExit("ERROR: ambiguous applicationId in " + str(gradle))
+    marker = source.find("applicationId")
+    if marker >= 0:
+        tail = source[marker:]
+        boundary = re.search(r"[;\\n}]", tail)
+        end = boundary.start() if boundary else len(tail)
+        syntax = "applicationId = " if gradle.suffix == ".kts" else "applicationId "
+        source = source[:marker] + syntax + '"' + APP_ID + '"' + source[marker + end:]
         gradle.write_text(source)
         updated_id = True
         break
