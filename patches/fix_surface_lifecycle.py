@@ -308,7 +308,7 @@ if "Ignoring stale Surface-destroy callback; active Surface is different" not in
 for token in required_callback_tokens:
     if token not in final_destroy:
         raise SystemExit("Final Surface callback lost protection: " + token)
-if "Ignoring stale Surface-destroy callback; active Surface is newer" not in final_destroy:
+if "Ignoring stale Surface-destroy callback; active Surface is different" not in final_destroy:
     raise SystemExit("Stale Surface-destroy callback guard missing")
 if "main.post(() -> {" in final_destroy:
     raise SystemExit("Surface teardown must not be deferred past host destruction")
