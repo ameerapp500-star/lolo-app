@@ -61,18 +61,35 @@ for descriptor_path in desc_paths:
 print("Android Auto descriptor verified: template-only car entry; media service retained but not advertised")
 
 
-# Presentation.show() requires the backing display to advertise FLAG_PRESENTATION.
-# This app explicitly creates an android.app.Presentation, so flags=0 is invalid.
+# Follow the official Android for Cars virtual-display example exactly:
+# it creates the VirtualDisplay with flags=0, then shows a Presentation on it.
+# Do not reject a host display based on FLAG_PRESENTATION; that extra gate is
+# not part of the documented flow and can abort attach before the WebView loads.
 car_path = Path("app/src/main/java/com/carscreens/app/CarWebScreen.java")
 car_source = car_path.read_text()
 import re
 display_calls = re.findall(r"createVirtualDisplay\s*\((.*?)\);", car_source, re.S)
 if not display_calls:
     raise SystemExit("CarWebScreen has no createVirtualDisplay call")
-if not any(re.search(r"surfaceDpi\s*,\s*surface\s*,\s*DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION\s*$", call.strip()) for call in display_calls):
-    raise SystemExit("createVirtualDisplay must set VIRTUAL_DISPLAY_FLAG_PRESENTATION for Presentation.show()")
-if "Display.FLAG_PRESENTATION" not in car_source:
-    raise SystemExit("CarWebScreen must verify the runtime display presentation flag")
+if not any(re.search(r"surfaceDpi\s*,\s*surface\s*,\s*0\s*$", call.strip()) for call in display_calls):
+    car_source, count = re.subn(
+        r"(createVirtualDisplay\s*\(\s*\"AmeerScreensCar\"\s*,\s*surfaceWidth\s*,\s*surfaceHeight\s*,\s*surfaceDpi\s*,\s*surface\s*,\s*)DisplayManager\.VIRTUAL_DISPLAY_FLAG_PRESENTATION(\s*\))",
+        r"\g<1>0\g<2>",
+        car_source,
+        count=1,
+        flags=re.S,
+    )
+    if count != 1:
+        raise SystemExit("Could not normalize VirtualDisplay flags to the official Android for Cars example")
+# Keep the Display reference for Presentation, but remove the non-documented
+# FLAG_PRESENTATION runtime gate which can terminate Surface attachment.
+car_source, removed = re.subn(
+    r"\s*if\s*\(\(display\.getFlags\(\)\s*&\s*Display\.FLAG_PRESENTATION\)\s*==\s*0\)\s*\{\s*throw new IllegalStateException\(\"[^\"]*\"\);\s*\}",
+    "",
+    car_source,
+)
+if "Display.FLAG_PRESENTATION" in car_source:
+    raise SystemExit("Unexpected Presentation display-flag gate remains")
 if "private Surface displaySurface;" not in car_source:
     car_source = car_source.replace("  private Surface currentSurface;\n", "  private Surface currentSurface;\n  private Surface displaySurface;\n  private boolean currentSurfaceReleased;\n", 1)
 if "displaySurface = surface;" not in car_source:
