@@ -299,7 +299,7 @@ if "Ignoring stale Surface-destroy callback; active Surface is newer" not in fin
     if method_open < 0:
         raise SystemExit("Cannot locate onSurfaceDestroyed method opening")
     insert_at = destroy_start + method_open + 1
-    source = source[:insert_at] + "\\n" + stale_guard + source[insert_at:]
+    source = source[:insert_at] + "\n" + stale_guard + source[insert_at:]
     callback_start = source.find("private final SurfaceCallback surfaceCallback = new SurfaceCallback() {")
     destroy_start = source.find("@Override public void onSurfaceDestroyed", callback_start)
     click_start = source.find("@Override public void onClick", destroy_start)
