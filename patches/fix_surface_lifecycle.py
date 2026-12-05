@@ -122,8 +122,15 @@ attach_end = source.find("\n  private ", attach_start + 10)
 if attach_end < 0:
     raise SystemExit("attach method boundary missing")
 attach_block = source[attach_start:attach_end]
+if "Surface surface = c.getSurface();" in attach_block:
+    attach_block = attach_block.replace("Surface surface = c.getSurface();", "Surface surface = currentSurface;", 1)
 if "Surface surface = currentSurface;" not in attach_block:
     raise SystemExit("attach must use the exact active callback Surface")
+# onSurfaceAvailable already detaches the previous display before replacing
+# the Surface, so attach must not perform a second teardown.
+if "    detach();\\n" in attach_block:
+    attach_block = attach_block.replace("    detach();\\n", "", 1)
+source = source[:attach_start] + attach_block + source[attach_end:]
 
 # Validate that the old, unsafe SurfaceContainer identity gate is gone.
 cb_start = source.find(start_token)
@@ -146,4 +153,4 @@ if "Surface.isSameSurface" in cb:
     raise SystemExit("Do not use unavailable Surface.isSameSurface API")
 
 path.write_text(source)
-print("Applied Surface lifecycle fix: ignore stale callbacks by active Surface generation, detach and release the active display safely")
+print("Applied Surface lifecycle fix: ignore stale callbacks by active Surface reference, detach and release the active display safely")
