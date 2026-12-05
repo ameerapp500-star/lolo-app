@@ -100,7 +100,7 @@ if guard_count != 1 and "Ignoring Surface after Screen destruction" not in sourc
     raise SystemExit("onSurfaceAvailable lifecycle guard did not apply")
 
 
-# Surface instances are released by the VirtualDisplay that consumes them.
+# Each Surface supplied by AndroidX must be released explicitly after its display is detached.
 # Match the callback structurally instead of relying on a whitespace-sensitive
 # multi-line regex. The preceding patch normalizes the destroy callback, but
 # the available-source ZIP has multiple valid formatting variants for attach.
@@ -113,9 +113,8 @@ if available_start < 0 or destroy_start < 0:
     raise SystemExit("Surface available/destroy callback boundaries missing")
 available_callback = callback[available_start:destroy_start]
 
-# Ensure the callback records and safely disposes the previous Surface before
-# replacing it. A VirtualDisplay owns its output Surface; otherwise this class
-# must release it itself. Keep all teardown synchronous with the callback.
+# Ensure the old display is detached before its Surface is explicitly released.
+# The SurfaceCallback contract requires release() for every supplied Surface.
 ownership_block = """Surface previous = currentSurface;
       if (previous != null && previous != incoming) {
         detach();
@@ -306,13 +305,6 @@ if "Releasing stale Surface-destroy callback; active Surface is different" not i
     raise SystemExit("Stale Surface-destroy callback guard missing")
 if "main.post(() -> {" in final_destroy:
     raise SystemExit("Surface teardown must not be deferred past host destruction")
-if "private void releaseSurface(Surface surface, String reason)" not in source:
-    raise SystemExit("Idempotent Surface release helper missing")
-if "releasedSurfaces.put(surface, Boolean.TRUE)" not in source:
-    raise SystemExit("Surface release identity guard missing")
-if "currentSurfaceReleased = true;" in source[source.find("private void detach()"):]:
-    raise SystemExit("detach must not pretend that releasing VirtualDisplay releases its Surface")
-
 helper = """  private final java.util.IdentityHashMap<Surface, Boolean> releasedSurfaces =
       new java.util.IdentityHashMap<>();
 
@@ -342,6 +334,15 @@ detach_release_marker = """      if (displaySurface != null && displaySurface ==
 """
 if detach_release_marker in source:
     source = source.replace(detach_release_marker, "", 1)
+
+if "private void releaseSurface(Surface surface, String reason)" not in source:
+    raise SystemExit("Idempotent Surface release helper missing")
+if "releasedSurfaces.put(surface, Boolean.TRUE)" not in source:
+    raise SystemExit("Surface release identity guard missing")
+detach_start = source.find("private void detach()")
+detach_end = source.find("private boolean onLocalPage()", detach_start)
+if "currentSurfaceReleased = true;" in source[detach_start:detach_end]:
+    raise SystemExit("detach must not pretend that releasing VirtualDisplay releases its Surface")
 
 path.write_text(source)
 print("Aligned SurfaceCallback registration, stale-destroy protection, and exact-once Surface release")
