@@ -1,0 +1,88 @@
+name: Build Ameer Screens Media APK
+
+on:
+  push:
+    branches:
+      - ameer-screens-media
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-media:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract source project
+        run: |
+          set -euo pipefail
+          Z=$(find . -type f -name 'ameer-screens-fixed.zip' -not -path './.git/*' | head -1)
+          if [ -z "$Z" ]; then
+            echo "ERROR: ameer-screens-fixed.zip not found"
+            exit 1
+          fi
+          unzip -q "$Z" -d extracted
+          S=$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -1)
+          if [ -z "$S" ]; then
+            echo "ERROR: settings.gradle not found"
+            exit 1
+          fi
+          D=$(dirname "$S")
+          mkdir -p extracted/media-project
+          cp -a "$D"/. extracted/media-project/
+
+      - name: Prepare independent media-only app
+        working-directory: extracted/media-project
+        run: python3 "$GITHUB_WORKSPACE/patches/prepare_media_variant.py"
+
+      - name: Build media APK
+        working-directory: extracted/media-project
+        run: gradle :app:assembleDebug
+
+      - name: Verify media-only Android Auto registration and signature
+        working-directory: extracted/media-project
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$AAPT" dump xmltree "$APK" res/xml/automotive_app_desc.xml | tee /tmp/media-desc.txt
+          grep -q 'name="media"' /tmp/media-desc.txt
+          if grep -q 'name="template"' /tmp/media-desc.txt; then
+            echo "ERROR: template capability found in media APK"
+            exit 1
+          fi
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | tee /tmp/media-manifest.txt
+          grep -q 'com.ameerscreens.media' /tmp/media-manifest.txt
+          grep -q 'AutoService' /tmp/media-manifest.txt
+          grep -q 'android.media.browse.MediaBrowserService' /tmp/media-manifest.txt
+          if grep -q 'MapsCarAppService' /tmp/media-manifest.txt; then
+            echo "ERROR: template service found in media APK"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
+          echo "MEDIA APK STATIC CHECKS PASSED"
+
+      - name: Upload Ameer Screens Media APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ameer-Screens-Media-APK
+          path: extracted/media-project/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
