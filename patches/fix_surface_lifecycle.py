@@ -185,17 +185,17 @@ if "Lifecycle.Event.ON_DESTROY" not in source:
     source = source.replace(ctor_anchor, ctor_replacement, 1)
 
 import re
-avail_pattern = r"(?m)^(\\s*)@Override public void onSurfaceAvailable\\(SurfaceContainer c\\) \\{\\r?\\n\\s*Surface incoming = c\\.getSurface\\(\\);"
-avail_replacement = r"""\\1@Override public void onSurfaceAvailable(SurfaceContainer c) {
-\\1  Surface incoming = c.getSurface();
-\\1  if (screenDestroyed) {
-\\1    if (incoming != null) {
-\\1      try { incoming.release(); } catch (Exception ignored) {}
-\\1    }
-\\1    Log.w("AmeerCarWeb", "Ignoring Surface after Screen destruction");
-\\1    return;
-\\1  }"""
-source, guard_count = re.subn(avail_pattern, avail_replacement, source, count=1)
+avail_pattern = r"(?m)^(\s*)@Override public void onSurfaceAvailable\(SurfaceContainer c\) \{\r?\n\s*Surface incoming = c\.getSurface\(\);"
+avail_replacement = r"""\1@Override public void onSurfaceAvailable(SurfaceContainer c) {
+\1  Surface incoming = c.getSurface();
+\1  if (screenDestroyed) {
+\1    if (incoming != null) {
+\1      try { incoming.release(); } catch (Exception ignored) {}
+\1    }
+\1    Log.w("AmeerCarWeb", "Ignoring Surface after Screen destruction");
+\1    return;
+\1  }"""
+
 if guard_count != 1:
     raise SystemExit("onSurfaceAvailable guard regex did not match exactly once")
 
