@@ -1,10 +1,9 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-# This project launches its custom in-car interface through a NAVIGATION
-# CarAppService and NavigationTemplate. Advertise only the template capability.
-# Advertising "media" selects the separate AutoService browse tree (Radio/Music)
-# instead of the intended Lolo screen.
+# Keep both capabilities declared: Android Auto's custom-app launcher
+# previously exposed Lolo only when the media capability was present.
+# The media browser and template navigation services remain separately registered.
 desc = Path("app/src/main/res/xml/automotive_app_desc.xml")
 desc_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
 if desc not in desc_paths:
