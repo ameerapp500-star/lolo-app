@@ -133,5 +133,74 @@ if "ending != active" in cb or "activeAtCallback" in cb or "current != c" in cb:
 if "main.post(() -> {" in destroy_cb:
     raise SystemExit("Surface destruction must remain synchronous")
 
+
+# Register and unregister the callback with the owning AndroidX Car Screen lifecycle.
+imports_anchor = "import androidx.car.app.SurfaceContainer;\\n"
+if imports_anchor not in source:
+    raise SystemExit("SurfaceContainer import anchor missing")
+if "import androidx.lifecycle.Lifecycle;" not in source:
+    source = source.replace(imports_anchor, imports_anchor + "import androidx.lifecycle.Lifecycle;\\nimport androidx.lifecycle.LifecycleEventObserver;\\n", 1)
+
+field_anchor = "  private Surface currentSurface;\\n"
+if field_anchor not in source:
+    raise SystemExit("currentSurface field anchor missing")
+if "private boolean screenDestroyed;" not in source:
+    source = source.replace(field_anchor, field_anchor + "  private boolean screenDestroyed;\\n", 1)
+
+ctor_anchor = """  CarWebScreen(CarContext context) {
+    super(context);
+    getCarContext().getCarService(AppManager.class).setSurfaceCallback(surfaceCallback);
+  }"""
+ctor_replacement = """  CarWebScreen(CarContext context) {
+    super(context);
+    AppManager appManager = getCarContext().getCarService(AppManager.class);
+    appManager.setSurfaceCallback(surfaceCallback);
+    getLifecycle().addObserver((LifecycleEventObserver) (owner, event) -> {
+      if (event == Lifecycle.Event.ON_DESTROY) {
+        screenDestroyed = true;
+        try {
+          appManager.setSurfaceCallback(null);
+          Log.i("AmeerCarWeb", "Unregistered Android Auto SurfaceCallback on Screen destroy");
+        } catch (Exception e) {
+          Log.w("AmeerCarWeb", "SurfaceCallback unregister failed", e);
+        }
+        Surface active = currentSurface;
+        current = null;
+        currentSurface = null;
+        detach();
+        if (active != null) {
+          try {
+            active.release();
+            Log.i("AmeerCarWeb", "Released Android Auto Surface on Screen destroy");
+          } catch (Exception e) {
+            Log.w("AmeerCarWeb", "Surface release on Screen destroy failed", e);
+          }
+        }
+      }
+    });
+  }"""
+if ctor_anchor not in source:
+    raise SystemExit("CarWebScreen constructor anchor missing")
+if "Lifecycle.Event.ON_DESTROY" not in source:
+    source = source.replace(ctor_anchor, ctor_replacement, 1)
+
+avail_anchor = """  @Override public void onSurfaceAvailable(SurfaceContainer c) {
+    Surface incoming = c.getSurface();"""
+avail_replacement = """  @Override public void onSurfaceAvailable(SurfaceContainer c) {
+    Surface incoming = c.getSurface();
+    if (screenDestroyed) {
+      if (incoming != null) {
+        try { incoming.release(); } catch (Exception ignored) {}
+      }
+      Log.w("AmeerCarWeb", "Ignoring Surface after Screen destruction");
+      return;
+    }"""
+if avail_anchor not in source:
+    raise SystemExit("onSurfaceAvailable guard anchor missing")
+source = source.replace(avail_anchor, avail_replacement, 1)
+
+if "Lifecycle.Event.ON_DESTROY" not in source or "appManager.setSurfaceCallback(null);" not in source or "screenDestroyed = true;" not in source:
+    raise SystemExit("Screen lifecycle cleanup validation failed")
+
 path.write_text(source)
 print("Applied synchronous Surface lifecycle teardown without wrapper identity checks")
