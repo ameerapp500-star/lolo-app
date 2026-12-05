@@ -23,11 +23,11 @@ destroy_callback = callback[destroy_start:click_start]
 # immediately after onSurfaceDestroyed returns, so VirtualDisplay and
 # Presentation must be detached before that point.
 required_callback_tokens = [
-    "Surface ending = c.getSurface();",
     "Surface active = currentSurface;",
+    "boolean displayOwnsSurface = virtualDisplay != null && displaySurface == active;",
     "currentSurface = null;",
     "detach();",
-    "ending.release()",
+    "currentSurfaceReleased = true;",
 ]
 for token in required_callback_tokens:
     if token not in destroy_callback:
@@ -61,9 +61,11 @@ ctor_anchor = """  CarWebScreen(CarContext context) {
 ctor_replacement = """  CarWebScreen(CarContext context) {
     super(context);
     AppManager appManager = getCarContext().getCarService(AppManager.class);
-    appManager.setSurfaceCallback(surfaceCallback);
     getLifecycle().addObserver((LifecycleEventObserver) (owner, event) -> {
-      if (event == Lifecycle.Event.ON_DESTROY) {
+      if (event == Lifecycle.Event.ON_CREATE) {
+        appManager.setSurfaceCallback(surfaceCallback);
+        Log.i("AmeerCarWeb", "Registered Android Auto SurfaceCallback on Screen create");
+      } else if (event == Lifecycle.Event.ON_DESTROY) {
         screenDestroyed = true;
         try {
           appManager.setSurfaceCallback(null);
@@ -72,17 +74,19 @@ ctor_replacement = """  CarWebScreen(CarContext context) {
           Log.w("AmeerCarWeb", "SurfaceCallback unregister failed", e);
         }
         Surface active = currentSurface;
+        boolean displayOwnsSurface = virtualDisplay != null && displaySurface == active;
         current = null;
         currentSurface = null;
         detach();
-        if (active != null) {
+        if (active != null && !displayOwnsSurface && !currentSurfaceReleased) {
           try {
             active.release();
-            Log.i("AmeerCarWeb", "Released Android Auto Surface on Screen destroy");
+            Log.i("AmeerCarWeb", "Released Android Auto Surface not owned by VirtualDisplay on Screen destroy");
           } catch (Exception e) {
             Log.w("AmeerCarWeb", "Surface release on Screen destroy failed", e);
           }
         }
+        currentSurfaceReleased = true;
       }
     });
   }"""
@@ -108,8 +112,10 @@ if guard_count != 1 and "Ignoring Surface after Screen destruction" not in sourc
 # Final checks: preserve synchronous Surface teardown and lifecycle cleanup.
 if "Lifecycle.Event.ON_DESTROY" not in source:
     raise SystemExit("Screen lifecycle observer missing")
-if "appManager.setSurfaceCallback(null);" not in source or "screenDestroyed = true;" not in source:
-    raise SystemExit("Screen lifecycle unregister guard missing")
+if "appManager.setSurfaceCallback(surfaceCallback);" not in source or "appManager.setSurfaceCallback(null);" not in source or "screenDestroyed = true;" not in source:
+    raise SystemExit("Screen lifecycle callback registration/unregister guard missing")
+if "Lifecycle.Event.ON_CREATE" not in source:
+    raise SystemExit("SurfaceCallback must register during Screen ON_CREATE")
 callback_start = source.find("private final SurfaceCallback surfaceCallback = new SurfaceCallback() {")
 callback_end = source.find("  };", callback_start)
 destroy_start = source.find("@Override public void onSurfaceDestroyed", callback_start)
@@ -122,4 +128,4 @@ if "main.post(() -> {" in final_destroy:
     raise SystemExit("Surface teardown must not be deferred past host destruction")
 
 path.write_text(source)
-print("Removed unreliable Surface identity matching; synchronously detached and released the destroyed Surface; retained Screen lifecycle cleanup")
+print("Aligned SurfaceCallback registration and VirtualDisplay Surface ownership with Android for Cars lifecycle")
