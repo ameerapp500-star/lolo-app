@@ -96,45 +96,43 @@ click_line_start = car_source.rfind("\n", 0, click_start) + 1
 indent = car_source[destroy_line_start:destroy_start]
 destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
   final Surface ending = c.getSurface();
-  // AndroidX says the host destroys this Surface after this callback returns.
-  // Defer teardown until then: an older destroy event must not close a newer,
-  // still-valid surface that has already arrived through onSurfaceAvailable.
-  main.post(() -> {
-    Surface active = currentSurface;
-    boolean sameInstance = active != null && active == ending;
-    boolean activeDestroyed = active == null || !active.isValid();
-    if (sameInstance || activeDestroyed) {
-      current = null;
-      detach();
-      currentSurface = null;
-      try {
-        if (active != null) active.release();
-        Log.i("AmeerCarWeb", "Active Android Auto Surface destroyed and released");
-      } catch (Exception e) {
-        Log.w("AmeerCarWeb", "Active Surface release failed", e);
-      }
-    } else {
-      Log.i("AmeerCarWeb", "Ignoring stale destroy callback; active Surface remains valid");
+  Surface active = currentSurface;
+  boolean sameInstance = active != null && active == ending;
+  boolean activeInvalid = active == null || !active.isValid();
+  // The host destroys the Surface immediately after this callback returns.
+  // Tear down Presentation/VirtualDisplay synchronously while the host Surface
+  // is still in its callback lifetime; never let an old callback close a newer one.
+  if (sameInstance || activeInvalid) {
+    current = null;
+    currentSurface = null;
+    detach();
+    try {
+      if (active != null) active.release();
+      Log.i("AmeerCarWeb", "Active Android Auto Surface detached and released before host destruction");
+    } catch (Exception e) {
+      Log.w("AmeerCarWeb", "Active Surface release failed", e);
     }
-    if (ending != null && ending != active) {
+  } else {
+    Log.i("AmeerCarWeb", "Ignoring stale destroy callback; newer active Surface remains valid");
+    if (ending != null) {
       try {
         ending.release();
-        Log.i("AmeerCarWeb", "Released callback Surface instance");
+        Log.i("AmeerCarWeb", "Released stale callback Surface instance");
       } catch (Exception e) {
-        Log.w("AmeerCarWeb", "Callback Surface release failed", e);
+        Log.w("AmeerCarWeb", "Stale callback Surface release failed", e);
       }
     }
-  });
+  }
 }"""
 destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
 car_source = car_source[:destroy_line_start] + destroy_callback + car_source[click_line_start:]
 callback_start = car_source.find(destroy_sig)
 callback_end = car_source.find(click_sig, callback_start)
 callback = car_source[callback_start:callback_end]
-if "main.post(() -> {" not in callback or "active.isValid()" not in callback:
-    raise SystemExit("Deferred Surface validity guard did not apply")
-if "Ignoring stale destroy callback" not in callback or "if (current != null)" in callback:
-    raise SystemExit("Stale destroy callback protection failed validation")
+if "main.post(() -> {" in callback or "active.isValid()" not in callback:
+    raise SystemExit("Synchronous Surface teardown did not apply")
+if "Ignoring stale destroy callback" not in callback or "detach();" not in callback:
+    raise SystemExit("Stale Surface protection or synchronous teardown failed validation")
 
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
