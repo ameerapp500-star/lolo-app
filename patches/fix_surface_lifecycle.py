@@ -75,6 +75,7 @@ ctor_replacement = """  CarWebScreen(CarContext context) {
         }
         Surface active = currentSurface;
         boolean displayOwnsSurface = virtualDisplay != null && displaySurface == active;
+        if (displayOwnsSurface) currentSurfaceReleased = true;
         current = null;
         currentSurface = null;
         detach();
@@ -108,6 +109,31 @@ avail_replacement = r"""\1@Override public void onSurfaceAvailable(SurfaceContai
 source, guard_count = re.subn(avail_pattern, avail_replacement, source, count=1)
 if guard_count != 1 and "Ignoring Surface after Screen destruction" not in source:
     raise SystemExit("onSurfaceAvailable lifecycle guard did not apply")
+
+
+// Surface instances are released by the VirtualDisplay that consumes them.
+// If no display was created, release the previous Surface explicitly.
+previous_pattern = r"(?s)([ \\t]*)Surface previous = currentSurface;.*?current = c;[ \\t]*currentSurface = incoming;"
+previous_replacement = r"""\\1Surface previous = currentSurface;
+\\1if (previous != null && previous != incoming) {
+\\1  boolean displayOwnsPrevious = virtualDisplay != null && displaySurface == previous;
+\\1  if (displayOwnsPrevious) currentSurfaceReleased = true;
+\\1  detach();
+\\1  if (!displayOwnsPrevious && !currentSurfaceReleased) {
+\\1    try {
+\\1      previous.release();
+\\1      Log.i("AmeerCarWeb", "Released previous Surface not owned by VirtualDisplay");
+\\1    } catch (Exception e) {
+\\1      Log.w("AmeerCarWeb", "Previous Surface release failed", e);
+\\1    }
+\\1  }
+\\1}
+\\1current = c;
+\\1currentSurface = incoming;
+\\1currentSurfaceReleased = false;"""
+source, previous_count = re.subn(previous_pattern, previous_replacement, source, count=1)
+if previous_count != 1:
+    raise SystemExit("Previous Surface ownership patch did not apply")
 
 # Final checks: preserve synchronous Surface teardown and lifecycle cleanup.
 if "Lifecycle.Event.ON_DESTROY" not in source:
