@@ -72,9 +72,9 @@ if not any(re.search(r"surfaceDpi\s*,\s*surface\s*,\s*DisplayManager\.VIRTUAL_DI
 if "Display.FLAG_PRESENTATION" not in car_source:
     raise SystemExit("CarWebScreen must verify the runtime display presentation flag")
 if "private Surface displaySurface;" not in car_source:
-    car_source = car_source.replace("  private Surface currentSurface;\\n", "  private Surface currentSurface;\\n  private Surface displaySurface;\\n  private boolean currentSurfaceReleased;\\n", 1)
+    car_source = car_source.replace("  private Surface currentSurface;\n", "  private Surface currentSurface;\n  private Surface displaySurface;\n  private boolean currentSurfaceReleased;\n", 1)
 if "displaySurface = surface;" not in car_source:
-    car_source = car_source.replace("      Display display = virtualDisplay.getDisplay();", "      displaySurface = surface;\\n      currentSurfaceReleased = false;\\n      Display display = virtualDisplay.getDisplay();", 1)
+    car_source = car_source.replace("      Display display = virtualDisplay.getDisplay();", "      displaySurface = surface;\n      currentSurfaceReleased = false;\n      Display display = virtualDisplay.getDisplay();", 1)
 
 # VirtualDisplay.release() releases the output Surface attached to it. Track
 # that ownership so callers never release the same Surface a second time.
@@ -112,8 +112,8 @@ destroy_start = car_source.find(destroy_sig)
 click_start = car_source.find(click_sig, destroy_start)
 if destroy_start < 0 or click_start < 0:
     raise SystemExit("Surface destroy/click callback boundaries not found")
-destroy_line_start = car_source.rfind("\\n", 0, destroy_start) + 1
-click_line_start = car_source.rfind("\\n", 0, click_start) + 1
+destroy_line_start = car_source.rfind("\n", 0, destroy_start) + 1
+click_line_start = car_source.rfind("\n", 0, click_start) + 1
 indent = car_source[destroy_line_start:destroy_start]
 destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
   Surface active = currentSurface;
@@ -132,7 +132,7 @@ destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer 
   currentSurfaceReleased = true;
   Log.i("AmeerCarWeb", "Android Auto Surface destroyed; Presentation dismissed and VirtualDisplay released");
 }"""
-destroy_callback = "\\n".join(indent + line if line else line for line in destroy_callback.split("\\n")) + "\\n"
+destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
 car_source = car_source[:destroy_line_start] + destroy_callback + car_source[click_line_start:]
 callback_start = car_source.find(destroy_sig)
 callback_end = car_source.find(click_sig, callback_start)
