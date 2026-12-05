@@ -116,20 +116,12 @@ click_line_start = car_source.rfind("\n", 0, click_start) + 1
 indent = car_source[destroy_line_start:destroy_start]
 destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
   Surface active = currentSurface;
-  boolean displayOwnsSurface = virtualDisplay != null && displaySurface == active;
   current = null;
   currentSurface = null;
   detach();
-  if (active != null && !displayOwnsSurface && !currentSurfaceReleased) {
-    try {
-      active.release();
-      Log.i("AmeerCarWeb", "Released Android Auto Surface not owned by a VirtualDisplay");
-    } catch (Exception e) {
-      Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
-    }
-  }
+  releaseSurface(active, "Surface destroyed");
   currentSurfaceReleased = true;
-  Log.i("AmeerCarWeb", "Android Auto Surface destroyed; Presentation dismissed and VirtualDisplay released");
+  Log.i("AmeerCarWeb", "Android Auto Surface destroyed; Presentation dismissed, VirtualDisplay released, and Surface released");
 }"""
 destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
 car_source = car_source[:destroy_line_start] + destroy_callback + car_source[click_line_start:]
