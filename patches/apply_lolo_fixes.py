@@ -218,8 +218,10 @@ patch_if_present(java_path,
     });''')
 
 
-# Android Auto launcher visibility: register the existing media browser service
-# without changing app screens, playback logic, or other application features.
+# Keep the existing phone/media service intact, but expose the Android Auto
+# template navigation app as the car entry point. Advertising "media" here
+# routes Android Auto to AutoService's Radio/Music browser instead of the
+# CarAppService screen.
 import re
 import xml.etree.ElementTree as ET
 
@@ -299,7 +301,7 @@ manifest_tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 
 # Normalize every source-set copy, including debug/release overlays. Android
 # resource merging gives variant resources precedence over main resources.
-descriptor_content = '<?xml version="1.0" encoding="utf-8"?>\n<automotiveApp>\n    <uses name="media" />\n    <uses name="template" />\n</automotiveApp>\n'
+descriptor_content = '<?xml version="1.0" encoding="utf-8"?>\n<automotiveApp>\n    <uses name="template" />\n</automotiveApp>\n'
 descriptor_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
 main_descriptor = Path("app/src/main/res/xml/automotive_app_desc.xml")
 if main_descriptor not in descriptor_paths:
@@ -315,7 +317,7 @@ patch_if_present(car_screen_path,
     "        template.setMapActionStrip(new ActionStrip.Builder().addAction(Action.PAN).build());",
     "        template.setMapActionStrip(new ActionStrip.Builder().addAction(Action.PAN).build());\n        template.setPanModeListener((isInPanMode) -> {});")
 
-print("Android Auto media launcher registration applied for " + service_class)
+print("Android Auto template navigation entry retained; media browser service kept but not advertised to Android Auto")
 
 # Allow the Android Auto host to bind to this debug APK during device testing.
 # Release builds keep the official Android Auto host signature allowlist.
