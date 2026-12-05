@@ -143,12 +143,12 @@ ownership_block = """Surface previous = currentSurface;
       }
       """
 if "Released previous Surface not owned by VirtualDisplay" not in available_callback:
-    assignment = re.search(r"(?m)^([ \\t]*)current\\s*=\\s*c\\s*;[ \\t]*\\r?\\n\\1currentSurface\\s*=\\s*incoming\\s*;", available_callback)
+    assignment = re.search(r"(?m)^([ \t]*)current\s*=\s*c\s*;[ \t]*\r?\n\1currentSurface\s*=\s*incoming\s*;", available_callback)
     if not assignment:
         raise SystemExit("Could not locate current/currentSurface assignment in onSurfaceAvailable")
     indent = assignment.group(1)
-    block = "\\n".join(indent + line if line else line for line in ownership_block.rstrip().split("\\n"))
-    replacement = block + "\\n" + assignment.group(0)
+    block = "\n".join(indent + line if line else line for line in ownership_block.rstrip().split("\n"))
+    replacement = block + "\n" + assignment.group(0)
     absolute_start = callback_start + available_start + assignment.start()
     absolute_end = callback_start + available_start + assignment.end()
     source = source[:absolute_start] + replacement + source[absolute_end:]
@@ -161,11 +161,11 @@ available_start = callback.find("@Override public void onSurfaceAvailable")
 destroy_start = callback.find("@Override public void onSurfaceDestroyed", available_start)
 available_callback = callback[available_start:destroy_start]
 if "currentSurfaceReleased = false;" not in available_callback:
-    assignment = re.search(r"(?m)^([ \\t]*)currentSurface\\s*=\\s*incoming\\s*;", available_callback)
+    assignment = re.search(r"(?m)^([ \t]*)currentSurface\s*=\s*incoming\s*;", available_callback)
     if not assignment:
         raise SystemExit("Could not locate incoming Surface assignment")
     pos = callback_start + available_start + assignment.end()
-    source = source[:pos] + "\\n" + assignment.group(1) + "currentSurfaceReleased = false;" + source[pos:]
+    source = source[:pos] + "\n" + assignment.group(1) + "currentSurfaceReleased = false;" + source[pos:]
 
 # Final checks: preserve synchronous Surface teardown and lifecycle cleanup.
 if "Lifecycle.Event.ON_DESTROY" not in source:
