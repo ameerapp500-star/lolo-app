@@ -146,31 +146,31 @@ ownership_block = """Surface previous = currentSurface;
 # Replace that block in place instead of inserting a second declaration of
 # "previous" (which caused Build 154's Java compilation failure).
 legacy_previous = re.search(
-    r"(?ms)^([ \\t]*)Surface previous = currentSurface;.*?(?=^[ \\t]*current\\s*=\\s*c\\s*;)",
+    r"(?ms)^([ \t]*)Surface previous = currentSurface;.*?(?=^[ \t]*current\s*=\s*c\s*;)",
     available_callback,
 )
 if legacy_previous:
     indent = legacy_previous.group(1)
-    block = "\\n".join(
+    block = "\n".join(
         indent + line if line else line
-        for line in ownership_block.rstrip().split("\\n")
+        for line in ownership_block.rstrip().split("\n")
     )
     absolute_start = callback_start + available_start + legacy_previous.start()
     absolute_end = callback_start + available_start + legacy_previous.end()
-    source = source[:absolute_start] + block + "\\n" + source[absolute_end:]
+    source = source[:absolute_start] + block + "\n" + source[absolute_end:]
 elif "Released previous Surface not owned by VirtualDisplay" not in available_callback:
     assignment = re.search(
-        r"(?m)^([ \\t]*)current\\s*=\\s*c\\s*;[ \\t]*\\r?\\n\\1currentSurface\\s*=\\s*incoming\\s*;",
+        r"(?m)^([ \t]*)current\s*=\s*c\s*;[ \t]*\r?\n\1currentSurface\s*=\s*incoming\s*;",
         available_callback,
     )
     if not assignment:
         raise SystemExit("Could not locate current/currentSurface assignment in onSurfaceAvailable")
     indent = assignment.group(1)
-    block = "\\n".join(
+    block = "\n".join(
         indent + line if line else line
-        for line in ownership_block.rstrip().split("\\n")
+        for line in ownership_block.rstrip().split("\n")
     )
-    replacement_block = block + "\\n" + assignment.group(0)
+    replacement_block = block + "\n" + assignment.group(0)
     absolute_start = callback_start + available_start + assignment.start()
     absolute_end = callback_start + available_start + assignment.end()
     source = source[:absolute_start] + replacement_block + source[absolute_end:]
