@@ -23,10 +23,11 @@ destroy_callback = callback[destroy_start:click_start]
 # immediately after onSurfaceDestroyed returns, so VirtualDisplay and
 # Presentation must be detached before that point.
 required_callback_tokens = [
+    "Surface ending = c.getSurface();",
     "Surface active = currentSurface;",
-    "boolean activeInvalid = active == null || !active.isValid();",
-    "Ignoring stale destroy callback",
+    "currentSurface = null;",
     "detach();",
+    "ending.release()",
 ]
 for token in required_callback_tokens:
     if token not in destroy_callback:
@@ -121,4 +122,4 @@ if "main.post(() -> {" in final_destroy:
     raise SystemExit("Surface teardown must not be deferred past host destruction")
 
 path.write_text(source)
-print("Preserved deferred stale-Surface protection and added Screen lifecycle cleanup")
+print("Removed unreliable Surface identity matching; synchronously detached and released the destroyed Surface; retained Screen lifecycle cleanup")
