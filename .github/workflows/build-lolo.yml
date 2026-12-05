@@ -1,6 +1,6 @@
 name: Build APK
 # Run after correcting the Android Auto host Surface ownership check.
-# Rebuild after normalizing the Lolo Android Auto surface patch sequence.
+# Keep the template-only entry separate from the media browser; rebuild the corrected APK.
 
 on:
   push:
