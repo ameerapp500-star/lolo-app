@@ -57,6 +57,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/patches/apply_lolo_fixes.py"
           python3 "$GITHUB_WORKSPACE/patches/fix_android_auto_entry.py"
           python3 "$GITHUB_WORKSPACE/patches/fix_surface_lifecycle.py"
+          python3 "$GITHUB_WORKSPACE/patches/fix_car_bridge_ownership.py"
 
       - name: Generate Lolo source diagnostic
         working-directory: extracted/car-screens-main
