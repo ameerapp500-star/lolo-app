@@ -54,22 +54,39 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
   }
 
   @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-    // SurfaceContainer is reconstructed across the host IPC boundary. The
-    // Surface wrapper returned here is not a reliable Java-identity key for
-    // the exact wrapper acquired in onSurfaceAvailable().
-    Surface ending = currentSurface;
+    // The host may deliver a delayed destroy callback after a newer surface
+    // has already become active. Compare native Surface identity, not wrapper
+    // object identity, and never tear down a newer active display.
+    Surface callbackSurface = c.getSurface();
+    Surface activeSurface = currentSurface;
+    boolean matchesActive = false;
+    if (activeSurface != null && callbackSurface != null) {
+      if (Build.VERSION.SDK_INT >= 29) {
+        try { matchesActive = Surface.isSameSurface(activeSurface, callbackSurface); }
+        catch (Exception ignored) { matchesActive = activeSurface == callbackSurface; }
+      } else {
+        matchesActive = activeSurface == callbackSurface;
+      }
+    }
+    if (!matchesActive) {
+      Log.i("AmeerCarWeb", "Ignoring stale surface-destroy callback; active surface preserved");
+      if (callbackSurface != null && callbackSurface != activeSurface) {
+        try { callbackSurface.release(); } catch (Exception ignored) {}
+      }
+      return;
+    }
+
     current = null;
     currentSurface = null;
     detach();
-
-    // Release the exact Surface instance retained from onSurfaceAvailable().
-    if (ending != null) {
-      try {
-        ending.release();
-        Log.i("AmeerCarWeb", "Android Auto active Surface detached and released");
-      } catch (Exception e) {
-        Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
-      }
+    try {
+      activeSurface.release();
+      Log.i("AmeerCarWeb", "Android Auto active Surface detached and released");
+    } catch (Exception e) {
+      Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
+    }
+    if (callbackSurface != activeSurface) {
+      try { callbackSurface.release(); } catch (Exception ignored) {}
     }
   }
 
