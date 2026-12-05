@@ -135,7 +135,7 @@ if "main.post(() -> {" in destroy_cb:
 
 
 # Register and unregister the callback with the owning AndroidX Car Screen lifecycle.
-imports_anchor = "import androidx.car.app.SurfaceContainer;\\n"
+imports_anchor = "import androidx.car.app.SurfaceContainer;\n"
 if imports_anchor not in source:
     raise SystemExit("SurfaceContainer import anchor missing")
 if "import androidx.lifecycle.Lifecycle;" not in source:
