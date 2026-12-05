@@ -289,12 +289,13 @@ final_destroy = source[destroy_start:click_start]
 # A late destroy notification for an older SurfaceContainer must never tear
 # down the newer active Surface/VirtualDisplay. AndroidX may replace a surface
 # before the previous container's destroy callback is delivered.
-stale_guard = """      if (current != c) {
-        Log.i("AmeerCarWeb", "Ignoring stale Surface-destroy callback; active Surface is newer");
+stale_guard = """      Surface destroyedSurface = c.getSurface();
+      if (destroyedSurface == null || destroyedSurface != currentSurface) {
+        Log.i("AmeerCarWeb", "Ignoring stale Surface-destroy callback; active Surface is different");
         return;
       }
 """
-if "Ignoring stale Surface-destroy callback; active Surface is newer" not in final_destroy:
+if "Ignoring stale Surface-destroy callback; active Surface is different" not in final_destroy:
     method_open = final_destroy.find("{", final_destroy.find("onSurfaceDestroyed"))
     if method_open < 0:
         raise SystemExit("Cannot locate onSurfaceDestroyed method opening")
