@@ -99,13 +99,10 @@ jobs:
           test -x "$AAPT"
           test -x "$APKSIGNER"
           "$AAPT" dump xmltree "$APK" res/xml/automotive_app_desc.xml | tee /tmp/lolo-descriptor-check.txt
-          # Lolo is registered as a NAVIGATION CarAppService. Advertising
-          # "media" routes Android Auto into AutoService's Radio/Music browser.
+          # Preserve the two Android Auto capabilities used by the known-visible
+          # Lolo package registration: media plus template.
+          grep -q 'name="media"' /tmp/lolo-descriptor-check.txt
           grep -q 'name="template"' /tmp/lolo-descriptor-check.txt
-          if grep -q 'name="media"' /tmp/lolo-descriptor-check.txt; then
-            echo "ERROR: media descriptor would launch the Radio/Music browser, not Lolo's template screen"
-            exit 1
-          fi
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml | tee /tmp/lolo-manifest-check.txt
           grep -q 'MapsCarAppService' /tmp/lolo-manifest-check.txt
           grep -q 'androidx.car.app.CarAppService' /tmp/lolo-manifest-check.txt
