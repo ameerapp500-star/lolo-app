@@ -135,7 +135,12 @@ required = [
 for token in required:
     if token not in cb:
         raise SystemExit("Surface lifecycle validation failed; missing: " + token)
-if "main.post(() -> {" in cb:
+destroy_start = cb.find("@Override public void onSurfaceDestroyed")
+destroy_end = cb.find("@Override public void onClick", destroy_start)
+if destroy_start < 0 or destroy_end < 0:
+    raise SystemExit("Could not isolate onSurfaceDestroyed for validation")
+destroy_cb = cb[destroy_start:destroy_end]
+if "main.post(() -> {" in destroy_cb:
     raise SystemExit("Surface destruction must not defer cleanup with main.post")
 if "activeAtCallback" in cb or "current != c" in cb:
     raise SystemExit("Old Surface generation logic remains")
