@@ -95,33 +95,20 @@ destroy_line_start = car_source.rfind("\n", 0, destroy_start) + 1
 click_line_start = car_source.rfind("\n", 0, click_start) + 1
 indent = car_source[destroy_line_start:destroy_start]
 destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
-  final Surface ending = c.getSurface();
+  Surface ending = c.getSurface();
   Surface active = currentSurface;
-  boolean sameInstance = active != null && active == ending;
-  boolean activeInvalid = active == null || !active.isValid();
-  // The host destroys the Surface immediately after this callback returns.
-  // Tear down Presentation/VirtualDisplay synchronously while the host Surface
-  // is still in its callback lifetime; never let an old callback close a newer one.
-  if (sameInstance || activeInvalid) {
-    current = null;
-    currentSurface = null;
-    detach();
-    try {
-      if (active != null) active.release();
-      Log.i("AmeerCarWeb", "Active Android Auto Surface detached and released before host destruction");
-    } catch (Exception e) {
-      Log.w("AmeerCarWeb", "Active Surface release failed", e);
-    }
-  } else {
-    Log.i("AmeerCarWeb", "Ignoring stale destroy callback; newer active Surface remains valid");
-    if (ending != null) {
-      try {
-        ending.release();
-        Log.i("AmeerCarWeb", "Released stale callback Surface instance");
-      } catch (Exception e) {
-        Log.w("AmeerCarWeb", "Stale callback Surface release failed", e);
-      }
-    }
+  // SurfaceContainer and Surface wrappers cross the host IPC boundary. Java
+  // reference identity is not a reliable way to decide which native surface
+  // is being destroyed. The host callback is the authoritative teardown event.
+  current = null;
+  currentSurface = null;
+  detach();
+  try {
+    if (active != null) active.release();
+    if (ending != null && ending != active) ending.release();
+    Log.i("AmeerCarWeb", "Android Auto Surface destroyed: display detached and all Surface handles released");
+  } catch (Exception e) {
+    Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
   }
 }"""
 destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
@@ -129,10 +116,12 @@ car_source = car_source[:destroy_line_start] + destroy_callback + car_source[cli
 callback_start = car_source.find(destroy_sig)
 callback_end = car_source.find(click_sig, callback_start)
 callback = car_source[callback_start:callback_end]
-if "main.post(() -> {" in callback or "active.isValid()" not in callback:
+if "main.post(() -> {" in callback or "detach();" not in callback:
     raise SystemExit("Synchronous Surface teardown did not apply")
-if "Ignoring stale destroy callback" not in callback or "detach();" not in callback:
-    raise SystemExit("Stale Surface protection or synchronous teardown failed validation")
+if "currentSurface = null;" not in callback or "ending.release()" not in callback:
+    raise SystemExit("Surface references are not cleared and released")
+if "sameInstance" in callback or "activeInvalid" in callback:
+    raise SystemExit("Unreliable Surface wrapper identity test remains")
 
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
