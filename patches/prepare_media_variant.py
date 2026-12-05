@@ -54,56 +54,55 @@ if not updated_id:
         source = source[:m.end()] + '\n' + m.group(1) + '    applicationId "' + APP_ID + '"' + source[m.end():]
     gradle.write_text(source)
 
-# Keep the existing media browser service, but remove the template CarAppService
-# so Android Auto discovers this APK as the separate media product only.
-tree = ET.parse(MANIFEST)
-manifest = tree.getroot()
-app = manifest.find("application")
-if app is None:
-    raise SystemExit("ERROR: application element missing")
+# Keep the media browser, remove the template service, and preserve the
+# original Android XML namespace declarations by editing the manifest as text.
+manifest_text = MANIFEST.read_text()
 
-for node in list(app):
-    if node.tag == "meta-data" and node.get(ANDROID + "name") == "com.google.android.gms.car.application":
-        node.set(ANDROID + "resource", "@xml/automotive_app_desc")
-    if node.tag == "service":
-        name = node.get(ANDROID + "name", "")
-        if name.endswith("MapsCarAppService"):
-            app.remove(node)
+manifest_text, removed = re.subn(
+    r'<service\b(?=[^>]*android:name=["\'][^"\']*MapsCarAppService["\'])[^>]*>.*?</service>',
+    '',
+    manifest_text,
+    count=1,
+    flags=re.S
+)
+if removed != 1:
+    raise SystemExit("ERROR: expected exactly one MapsCarAppService block to remove")
 
-media_services = []
-for node in app.findall("service"):
-    name = node.get(ANDROID + "name", "")
-    if name.endswith("AutoService"):
-        media_services.append(node)
-if len(media_services) != 1:
-    raise SystemExit("ERROR: expected exactly one AutoService, found " + str(len(media_services)))
-service = media_services[0]
-service.set(ANDROID + "exported", "true")
-service.set(ANDROID + "permission", "android.permission.BIND_MEDIA_BROWSER")
+manifest_text, labelled = re.subn(
+    r'(<application\b[^>]*\bandroid:label=)["\'][^"\']*["\']',
+    r'\1"Ameer Screens Media"',
+    manifest_text,
+    count=1
+)
+if labelled != 1:
+    raise SystemExit("ERROR: application label not found")
 
-# Ensure permissions required by the existing MediaBrowserService are declared.
+if not re.search(r'<service\b(?=[^>]*android:name=["\'][^"\']*AutoService["\'])', manifest_text):
+    raise SystemExit("ERROR: AutoService declaration missing")
+if "android.media.browse.MediaBrowserService" not in manifest_text:
+    raise SystemExit("ERROR: MediaBrowserService intent action missing")
+
 required_permissions = [
     "android.permission.INTERNET",
     "android.permission.READ_MEDIA_AUDIO",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
 ]
-existing = {n.get(ANDROID + "name") for n in manifest.findall("uses-permission")}
 for permission in required_permissions:
-    if permission not in existing:
-        ET.SubElement(manifest, "uses-permission", {ANDROID + "name": permission})
+    if not re.search(r'android:name=["\']' + re.escape(permission) + r'["\']', manifest_text):
+        manifest_text = re.sub(
+            r'(<application\b)',
+            '<uses-permission android:name="' + permission + '" />\n  \1',
+            manifest_text,
+            count=1
+        )
 
-app.set(ANDROID + "label", "Ameer Screens Media")
-tree.write(MANIFEST, encoding="utf-8", xml_declaration=True)
-
+MANIFEST.write_text(manifest_text)
 DESC.write_text('<?xml version="1.0" encoding="utf-8"?>\n<automotiveApp>\n    <uses name="media" />\n</automotiveApp>\n')
 
-# Fail closed if this variant accidentally retains the template car entry point.
-check = ET.parse(MANIFEST).getroot()
-for node in check.find("application").findall("service"):
-    if node.get(ANDROID + "name", "").endswith("MapsCarAppService"):
-        raise SystemExit("ERROR: template CarAppService remains in media variant")
-if not any(n.get(ANDROID + "name", "").endswith("AutoService") for n in check.find("application").findall("service")):
+if re.search(r'<service\b(?=[^>]*android:name=["\'][^"\']*MapsCarAppService["\'])', manifest_text):
+    raise SystemExit("ERROR: template CarAppService remains in media variant")
+if not re.search(r'<service\b(?=[^>]*android:name=["\'][^"\']*AutoService["\'])', manifest_text):
     raise SystemExit("ERROR: AutoService missing after transformation")
 
 print("MEDIA_VARIANT_PREPARED")
