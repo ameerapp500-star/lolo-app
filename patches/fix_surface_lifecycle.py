@@ -246,9 +246,9 @@ if reuse_marker not in available_callback:
         "  return;",
         "}",
     ];
-    reuse_block = reuse_lines.map(line => indent + line).join("\n") + "\n";
+    reuse_block = "\n".join(indent + line for line in reuse_lines) + "\n"
     insert_at = callback_start + available_start + released_assignment.end();
-    source = source.slice(0, insert_at) + "\n" + reuse_block + source.slice(insert_at);
+    source = source[:insert_at] + "\n" + reuse_block + source[insert_at:]
     
 # Remember the dimensions used to create the VirtualDisplay and clear them on teardown.
 create_anchor = "      displaySurface = surface;\n"
