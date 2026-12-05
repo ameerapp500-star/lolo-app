@@ -916,10 +916,14 @@ callback_block = """private final SurfaceCallback surfaceCallback = new SurfaceC
   };"""
 callback_block = "\n".join(indent + line if line else line for line in callback_block.split("\n"))
 car_source = car_source[:callback_start] + callback_block + car_source[callback_end:]
-if "currentSurface.release()" not in car_source and "releaseTarget.release()" not in car_source:
-    raise SystemExit("Surface release lifecycle patch did not apply")
+# The next deterministic patch owns Surface release together with the
+# VirtualDisplay lifecycle. At this stage only verify that the callback tracks
+# the active Surface and detaches the previous display; do not require direct
+# release() calls on a host-provided Surface here.
+if "currentSurface = incoming;" not in car_source or "detach();" not in car_source:
+    raise SystemExit("Surface callback tracking/detach patch did not apply")
 Path(car_screen_path).write_text(car_source)
-print("AndroidX SurfaceCallback Surface release lifecycle applied")
+print("Android Auto Surface callback tracking applied; final ownership handled by lifecycle patch")
 
 # Final deterministic normalization: Presentation requires a presentation-capable display.
 # createVirtualDisplay(flags=0) produces a non-presentation display and causes
