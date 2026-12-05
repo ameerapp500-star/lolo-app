@@ -175,6 +175,16 @@ car_source = re.sub(
 )
 car_source = car_source.replace('  private boolean currentSurfaceReleased;\n', '')
 car_source = car_source.replace('      currentSurfaceReleased = false;\n', '')
+car_source = re.sub(r'^\\s*currentSurfaceReleased = (?:true|false);\\s*
+car_source = car_source.replace('      displaySurface = surface;\n', '')
+car_source = car_source.replace('    displaySurface = null;\n', '')
+if 'releaseSurface(' in car_source or 'surface.release()' in car_source:
+    raise SystemExit("Direct host Surface release remains")
+if 'virtualDisplay.release()' not in car_source:
+    raise SystemExit("VirtualDisplay teardown missing")
+car_path.write_text(car_source)
+print("Verified single-owner VirtualDisplay Surface teardown and safe WebView teardown")
+, '', car_source, flags=re.M)
 car_source = car_source.replace('      displaySurface = surface;\n', '')
 car_source = car_source.replace('    displaySurface = null;\n', '')
 if 'releaseSurface(' in car_source or 'surface.release()' in car_source:
