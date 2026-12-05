@@ -1,0 +1,1 @@
+Retry after preserving Android manifest namespace declarations.
