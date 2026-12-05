@@ -76,8 +76,8 @@ if "private Surface displaySurface;" not in car_source:
 if "displaySurface = surface;" not in car_source:
     car_source = car_source.replace("      Display display = virtualDisplay.getDisplay();", "      displaySurface = surface;\n      currentSurfaceReleased = false;\n      Display display = virtualDisplay.getDisplay();", 1)
 
-# VirtualDisplay.release() releases the output Surface attached to it. Track
-# that ownership so callers never release the same Surface a second time.
+# Track the display Surface so teardown can release the VirtualDisplay first,
+# then explicitly release the Surface as required by SurfaceCallback.
 old_vd_cleanup = """    try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Exception ignored) {}
     virtualDisplay = null;"""
 new_vd_cleanup = """    if (virtualDisplay != null) {
@@ -102,9 +102,8 @@ if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in ca
     raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
 # The callback is normalized below; do not require a legacy ownership token here.
 
-# Follow the Android for Cars reference lifecycle: the Presentation is dismissed
-# and VirtualDisplay.release() owns release of the Surface attached to that display.
-# Do not independently release a Surface already released by its VirtualDisplay.
+# Follow the Android for Cars SurfaceCallback contract: dismiss the Presentation
+# and release the VirtualDisplay before explicitly releasing the supplied Surface.
 destroy_sig = "@Override public void onSurfaceDestroyed(SurfaceContainer c) {"
 click_sig = "@Override public void onClick(float x, float y) {"
 destroy_start = car_source.find(destroy_sig)
@@ -130,8 +129,8 @@ callback_end = car_source.find(click_sig, callback_start)
 callback = car_source[callback_start:callback_end]
 if "main.post(() -> {" in callback or "detach();" not in callback:
     raise SystemExit("Synchronous Surface teardown did not apply")
-if "displayOwnsSurface" not in callback or "ending.release()" in callback:
-    raise SystemExit("VirtualDisplay Surface ownership handling failed validation")
+if 'releaseSurface(active, "Surface destroyed");' not in callback or "ending.release()" in callback:
+    raise SystemExit("Explicit Surface release after VirtualDisplay teardown failed validation")
 if "currentSurfaceReleased = true;" not in callback:
     raise SystemExit("Destroyed Surface release state is not recorded")
 
@@ -156,4 +155,4 @@ car_source = car_source.replace(old_cleanup, new_cleanup, 1)
 if car_source.index("root.removeView(web)") > car_source.index("web.destroy()"):
     raise SystemExit("WebView is still destroyed before removal from its parent")
 car_path.write_text(car_source)
-print("Verified Presentation display flag, VirtualDisplay-owned Surface release, and safe WebView teardown")
+print("Verified Presentation display flag, explicit Surface release, and safe WebView teardown")
