@@ -24,9 +24,9 @@ for gradle in gradle_files:
     if gradle.suffix not in (".gradle", ".kts"):
         continue
     source = gradle.read_text()
-    pattern = re.compile(r'(?m)^(\s*)applicationId\s*(?:=\s*)?["\'][^"\']+["\']')
+    pattern = re.compile(r'\\bapplicationId(\\s*=\\s*|\\s+)(["\\'])[^"\\']+\\2')
     if pattern.search(source):
-        source, count = pattern.subn(lambda m: m.group(1) + ('applicationId = ' if gradle.suffix == ".kts" else 'applicationId ') + '"' + APP_ID + '"', source, count=1)
+        source, count = pattern.subn(lambda m: 'applicationId' + m.group(1) + '"' + APP_ID + '"', source, count=1)
         if count != 1:
             raise SystemExit("ERROR: ambiguous applicationId in " + str(gradle))
         gradle.write_text(source)
