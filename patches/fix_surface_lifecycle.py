@@ -194,15 +194,15 @@ if "currentSurfaceReleased = false;" not in available_callback:
 # again with changed dimensions/DPI. SurfaceCallback explicitly permits this
 # without destroying the underlying Surface; detach() would release the
 # VirtualDisplay's backing Surface and then try to reuse that released object.
-field_anchor = "  private Surface displaySurface;\\n"
+field_anchor = "  private Surface displaySurface;\n"
 if field_anchor not in source:
     raise SystemExit("displaySurface field anchor missing")
 if "private int displayWidth;" not in source:
     source = source.replace(
         field_anchor,
-        field_anchor + "  private int displayWidth;\\n"
-        + "  private int displayHeight;\\n"
-        + "  private int displayDpi;\\n",
+        field_anchor + "  private int displayWidth;\n"
+        + "  private int displayHeight;\n"
+        + "  private int displayDpi;\n",
         1,
     )
 
@@ -215,7 +215,7 @@ available_callback = callback[available_start:destroy_start]
 reuse_marker = "Same Surface reused; resized existing VirtualDisplay"
 if reuse_marker not in available_callback:
     released_assignment = re.search(
-        r"(?m)^([ \\t]*)currentSurfaceReleased\\s*=\\s*false\\s*;",
+        r"(?m)^([ \t]*)currentSurfaceReleased\s*=\s*false\s*;",
         available_callback,
     )
     if not released_assignment:
@@ -246,31 +246,31 @@ if reuse_marker not in available_callback:
         "  return;",
         "}",
     ];
-    reuse_block = reuse_lines.map(line => indent + line).join("\\n") + "\\n";
+    reuse_block = reuse_lines.map(line => indent + line).join("\n") + "\n";
     insert_at = callback_start + available_start + released_assignment.end();
-    source = source.slice(0, insert_at) + "\\n" + reuse_block + source.slice(insert_at);
+    source = source.slice(0, insert_at) + "\n" + reuse_block + source.slice(insert_at);
     
 # Remember the dimensions used to create the VirtualDisplay and clear them on teardown.
-create_anchor = "      displaySurface = surface;\\n"
+create_anchor = "      displaySurface = surface;\n"
 if create_anchor not in source:
     raise SystemExit("displaySurface assignment anchor missing")
 if "displayWidth = surfaceWidth;" not in source:
     source = source.replace(
         create_anchor,
-        create_anchor + "      displayWidth = surfaceWidth;\\n"
-        + "      displayHeight = surfaceHeight;\\n"
-        + "      displayDpi = surfaceDpi;\\n",
+        create_anchor + "      displayWidth = surfaceWidth;\n"
+        + "      displayHeight = surfaceHeight;\n"
+        + "      displayDpi = surfaceDpi;\n",
         1,
     )
-detach_anchor = "    displaySurface = null;\\n"
+detach_anchor = "    displaySurface = null;\n"
 if detach_anchor not in source:
     raise SystemExit("displaySurface teardown anchor missing")
 if "displayWidth = 0;" not in source:
     source = source.replace(
         detach_anchor,
-        detach_anchor + "    displayWidth = 0;\\n"
-        + "    displayHeight = 0;\\n"
-        + "    displayDpi = 0;\\n",
+        detach_anchor + "    displayWidth = 0;\n"
+        + "    displayHeight = 0;\n"
+        + "    displayDpi = 0;\n",
         1,
     )
 
