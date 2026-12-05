@@ -99,10 +99,14 @@ jobs:
           test -x "$AAPT"
           test -x "$APKSIGNER"
           "$AAPT" dump xmltree "$APK" res/xml/automotive_app_desc.xml | tee /tmp/lolo-descriptor-check.txt
-          # Preserve the two Android Auto capabilities used by the known-visible
-          # Lolo package registration: media plus template.
-          grep -q 'name="media"' /tmp/lolo-descriptor-check.txt
+          # The Lolo car UI must launch through CarAppService (template).
+          # Keep AutoService in the manifest for media playback, but do not
+          # advertise media here because Android Auto routes to its placeholder.
           grep -q 'name="template"' /tmp/lolo-descriptor-check.txt
+          if grep -q 'name="media"' /tmp/lolo-descriptor-check.txt; then
+            echo "ERROR: media capability would route Android Auto to Radio/Music instead of Lolo"
+            exit 1
+          fi
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml | tee /tmp/lolo-manifest-check.txt
           grep -q 'MapsCarAppService' /tmp/lolo-manifest-check.txt
           grep -q 'androidx.car.app.CarAppService' /tmp/lolo-manifest-check.txt

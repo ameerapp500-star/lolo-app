@@ -11,7 +11,6 @@ if desc not in desc_paths:
 descriptor_text = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
-    '    <uses name="media" />\n'
     '    <uses name="template" />\n'
     '</automotiveApp>\n'
 )
@@ -49,14 +48,17 @@ if "androidx.car.app.CarAppService" not in actions:
 if "androidx.car.app.category.NAVIGATION" not in categories:
     raise SystemExit("MapsCarAppService is not registered as a navigation car app")
 
-# Verify both capabilities needed for Android Auto custom-app visibility.
+# The car entry point is the template Navigation CarAppService.
+# Keep AutoService registered for media playback, but do not advertise the
+# media capability to Android Auto: doing so routes the launcher to the
+# Radio/Music MediaBrowserService instead of the Lolo template screen.
 for descriptor_path in desc_paths:
     desc_root = ET.parse(descriptor_path).getroot()
     uses = [x.get("name") for x in desc_root.findall("uses")]
-    if uses != ["media", "template"]:
-        raise SystemExit("Android Auto descriptor must advertise media and template: "
+    if uses != ["template"]:
+        raise SystemExit("Android Auto descriptor must advertise template only: "
                          + str(descriptor_path) + " found " + repr(uses))
-print("Android Auto descriptor verified: media + template capabilities are present")
+print("Android Auto descriptor verified: template-only car entry; media service retained but not advertised")
 
 
 # Presentation.show() requires the backing display to advertise FLAG_PRESENTATION.
