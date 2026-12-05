@@ -1,9 +1,10 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-# This project exposes both a template CarAppService and a MediaBrowserService.
-# Advertise both capabilities so Android Auto can discover the template UI and
-# the existing media service without replacing either entry point.
+# This project launches its custom in-car interface through a NAVIGATION
+# CarAppService and NavigationTemplate. Advertise only the template capability.
+# Advertising "media" selects the separate AutoService browse tree (Radio/Music)
+# instead of the intended Lolo screen.
 desc = Path("app/src/main/res/xml/automotive_app_desc.xml")
 desc_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
 if desc not in desc_paths:
@@ -11,7 +12,6 @@ if desc not in desc_paths:
 descriptor_text = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
-    '    <uses name="media" />\n'
     '    <uses name="template" />\n'
     '</automotiveApp>\n'
 )
@@ -53,10 +53,10 @@ if "androidx.car.app.category.NAVIGATION" not in categories:
 for descriptor_path in desc_paths:
     desc_root = ET.parse(descriptor_path).getroot()
     uses = [x.get("name") for x in desc_root.findall("uses")]
-    if uses != ["media", "template"]:
-        raise SystemExit("Android Auto descriptor must advertise media and template: "
+    if uses != ["template"]:
+        raise SystemExit("Android Auto NAVIGATION app descriptor must advertise template only: "
                          + str(descriptor_path) + " found " + repr(uses))
-print("Android Auto descriptor verified: media + template; NAVIGATION CarAppService is present")
+print("Android Auto descriptor verified: template only; NAVIGATION CarAppService is present")
 
 
 # Presentation.show() requires the backing display to advertise FLAG_PRESENTATION.
