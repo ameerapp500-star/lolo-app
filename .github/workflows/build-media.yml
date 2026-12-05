@@ -50,9 +50,6 @@ jobs:
         working-directory: media-project
         run: |
           python3 "$GITHUB_WORKSPACE/patches/prepare_media_variant.py"
-          echo '--- APP GRADLE AFTER MEDIA TRANSFORM ---'
-          nl -ba app/build.gradle || true
-          nl -ba app/build.gradle.kts || true
 
       - name: Build media APK
         working-directory: media-project
