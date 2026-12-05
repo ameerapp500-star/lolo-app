@@ -112,28 +112,60 @@ if guard_count != 1 and "Ignoring Surface after Screen destruction" not in sourc
 
 
 # Surface instances are released by the VirtualDisplay that consumes them.
-# If no display was created, release the previous Surface explicitly.
-previous_pattern = r"(?s)([ \t]*)Surface previous = currentSurface;.*?current = c;[ \t]*currentSurface = incoming;"
-previous_replacement = r"""\1Surface previous = currentSurface;
-\1if (previous != null && previous != incoming) {
-\1  boolean displayOwnsPrevious = virtualDisplay != null && displaySurface == previous;
-\1  if (displayOwnsPrevious) currentSurfaceReleased = true;
-\1  detach();
-\1  if (!displayOwnsPrevious && !currentSurfaceReleased) {
-\1    try {
-\1      previous.release();
-\1      Log.i("AmeerCarWeb", "Released previous Surface not owned by VirtualDisplay");
-\1    } catch (Exception e) {
-\1      Log.w("AmeerCarWeb", "Previous Surface release failed", e);
-\1    }
-\1  }
-\1}
-\1current = c;
-\1currentSurface = incoming;
-\1currentSurfaceReleased = false;"""
-source, previous_count = re.subn(previous_pattern, previous_replacement, source, count=1)
-if previous_count != 1:
-    raise SystemExit("Previous Surface ownership patch did not apply")
+# Match the callback structurally instead of relying on a whitespace-sensitive
+# multi-line regex. The preceding patch normalizes the destroy callback, but
+# the available-source ZIP has multiple valid formatting variants for attach.
+callback_start = source.find("private final SurfaceCallback surfaceCallback = new SurfaceCallback() {")
+callback_end = source.find("  };", callback_start)
+callback = source[callback_start:callback_end]
+available_start = callback.find("@Override public void onSurfaceAvailable")
+destroy_start = callback.find("@Override public void onSurfaceDestroyed", available_start)
+if available_start < 0 or destroy_start < 0:
+    raise SystemExit("Surface available/destroy callback boundaries missing")
+available_callback = callback[available_start:destroy_start]
+
+# Ensure the callback records and safely disposes the previous Surface before
+# replacing it. A VirtualDisplay owns its output Surface; otherwise this class
+# must release it itself. Keep all teardown synchronous with the callback.
+ownership_block = """Surface previous = currentSurface;
+      if (previous != null && previous != incoming) {
+        boolean displayOwnsPrevious = virtualDisplay != null && displaySurface == previous;
+        if (displayOwnsPrevious) currentSurfaceReleased = true;
+        detach();
+        if (!displayOwnsPrevious && !currentSurfaceReleased) {
+          try {
+            previous.release();
+            Log.i("AmeerCarWeb", "Released previous Surface not owned by VirtualDisplay");
+          } catch (Exception e) {
+            Log.w("AmeerCarWeb", "Previous Surface release failed", e);
+          }
+        }
+      }
+      """
+if "Released previous Surface not owned by VirtualDisplay" not in available_callback:
+    assignment = re.search(r"(?m)^([ \\t]*)current\\s*=\\s*c\\s*;[ \\t]*\\r?\\n\\1currentSurface\\s*=\\s*incoming\\s*;", available_callback)
+    if not assignment:
+        raise SystemExit("Could not locate current/currentSurface assignment in onSurfaceAvailable")
+    indent = assignment.group(1)
+    block = "\\n".join(indent + line if line else line for line in ownership_block.rstrip().split("\\n"))
+    replacement = block + "\\n" + assignment.group(0)
+    absolute_start = callback_start + available_start + assignment.start()
+    absolute_end = callback_start + available_start + assignment.end()
+    source = source[:absolute_start] + replacement + source[absolute_end:]
+
+# Ensure the new Surface is marked active and not already released.
+callback_start = source.find("private final SurfaceCallback surfaceCallback = new SurfaceCallback() {")
+callback_end = source.find("  };", callback_start)
+callback = source[callback_start:callback_end]
+available_start = callback.find("@Override public void onSurfaceAvailable")
+destroy_start = callback.find("@Override public void onSurfaceDestroyed", available_start)
+available_callback = callback[available_start:destroy_start]
+if "currentSurfaceReleased = false;" not in available_callback:
+    assignment = re.search(r"(?m)^([ \\t]*)currentSurface\\s*=\\s*incoming\\s*;", available_callback)
+    if not assignment:
+        raise SystemExit("Could not locate incoming Surface assignment")
+    pos = callback_start + available_start + assignment.end()
+    source = source[:pos] + "\\n" + assignment.group(1) + "currentSurfaceReleased = false;" + source[pos:]
 
 # Final checks: preserve synchronous Surface teardown and lifecycle cleanup.
 if "Lifecycle.Event.ON_DESTROY" not in source:
