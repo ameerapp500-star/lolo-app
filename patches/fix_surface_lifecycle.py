@@ -51,7 +51,7 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
 
     Log.i("AmeerCarWeb", "Surface available: " + c.getWidth() + "x"
         + c.getHeight() + " dpi=" + c.getDpi()
-        + " generation=" + incoming.getGenerationId());
+        + " valid=true");
     attach(c);
   }
 
