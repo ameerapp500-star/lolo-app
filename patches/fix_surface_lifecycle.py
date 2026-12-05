@@ -189,6 +189,91 @@ if "currentSurfaceReleased = false;" not in available_callback:
     pos = callback_start + available_start + assignment.end()
     source = source[:pos] + "\n" + assignment.group(1) + "currentSurfaceReleased = false;" + source[pos:]
 
+
+# Reuse the existing VirtualDisplay when AndroidX reports the same Surface
+# again with changed dimensions/DPI. SurfaceCallback explicitly permits this
+# without destroying the underlying Surface; detach() would release the
+# VirtualDisplay's backing Surface and then try to reuse that released object.
+field_anchor = "  private Surface displaySurface;\\n"
+if field_anchor not in source:
+    raise SystemExit("displaySurface field anchor missing")
+if "private int displayWidth;" not in source:
+    source = source.replace(
+        field_anchor,
+        field_anchor + "  private int displayWidth;\\n"
+        + "  private int displayHeight;\\n"
+        + "  private int displayDpi;\\n",
+        1,
+    )
+
+callback_start = source.find("private final SurfaceCallback surfaceCallback = new SurfaceCallback() {")
+callback_end = source.find("  };", callback_start)
+callback = source[callback_start:callback_end]
+available_start = callback.find("@Override public void onSurfaceAvailable")
+destroy_start = callback.find("@Override public void onSurfaceDestroyed", available_start)
+available_callback = callback[available_start:destroy_start]
+reuse_marker = "Same Surface reused; resized existing VirtualDisplay"
+if reuse_marker not in available_callback:
+    released_assignment = re.search(
+        r"(?m)^([ \\t]*)currentSurfaceReleased\\s*=\\s*false\\s*;",
+        available_callback,
+    )
+    if not released_assignment:
+        raise SystemExit("Could not locate currentSurfaceReleased reset")
+    indent = released_assignment.group(1)
+    reuse_lines = [
+        "// The host may report the same Surface again when only size/DPI changes.",
+        "// Do not release its VirtualDisplay and then feed that released Surface back.",
+        "if (previous == incoming && virtualDisplay != null && presentation != null) {",
+        "  int width = c.getWidth();",
+        "  int height = c.getHeight();",
+        "  int dpi = c.getDpi();",
+        "  if (width > 0 && height > 0 && dpi > 0) {",
+        "    if (displayWidth != width || displayHeight != height || displayDpi != dpi) {",
+        "      try {",
+        "        virtualDisplay.resize(width, height, dpi);",
+        "        displayWidth = width;",
+        "        displayHeight = height;",
+        "        displayDpi = dpi;",
+        "        Log.i(\"AmeerCarWeb\", \"Same Surface reused; resized existing VirtualDisplay to \" + width + \"x\" + height + \" dpi=\" + dpi);",
+        "      } catch (RuntimeException e) {",
+        "        Log.e(\"AmeerCarWeb\", \"Failed to resize existing VirtualDisplay; keeping current display\", e);",
+        "      }",
+        "    }",
+        "    return;",
+        "  }",
+        "  Log.w(\"AmeerCarWeb\", \"Same Surface callback had invalid dimensions; keeping existing VirtualDisplay\");",
+        "  return;",
+        "}",
+    ];
+    reuse_block = reuse_lines.map(line => indent + line).join("\\n") + "\\n";
+    insert_at = callback_start + available_start + released_assignment.end();
+    source = source.slice(0, insert_at) + "\\n" + reuse_block + source.slice(insert_at);
+    
+# Remember the dimensions used to create the VirtualDisplay and clear them on teardown.
+create_anchor = "      displaySurface = surface;\\n"
+if create_anchor not in source:
+    raise SystemExit("displaySurface assignment anchor missing")
+if "displayWidth = surfaceWidth;" not in source:
+    source = source.replace(
+        create_anchor,
+        create_anchor + "      displayWidth = surfaceWidth;\\n"
+        + "      displayHeight = surfaceHeight;\\n"
+        + "      displayDpi = surfaceDpi;\\n",
+        1,
+    )
+detach_anchor = "    displaySurface = null;\\n"
+if detach_anchor not in source:
+    raise SystemExit("displaySurface teardown anchor missing")
+if "displayWidth = 0;" not in source:
+    source = source.replace(
+        detach_anchor,
+        detach_anchor + "    displayWidth = 0;\\n"
+        + "    displayHeight = 0;\\n"
+        + "    displayDpi = 0;\\n",
+        1,
+    )
+
 # Final checks: preserve synchronous Surface teardown and lifecycle cleanup.
 if "Lifecycle.Event.ON_DESTROY" not in source:
     raise SystemExit("Screen lifecycle observer missing")
