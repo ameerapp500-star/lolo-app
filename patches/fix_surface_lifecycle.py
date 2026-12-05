@@ -22,8 +22,8 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
     Surface incoming = c.getSurface();
     Surface previous = currentSurface;
 
-    // AndroidX may deliver another available callback when size or DPI changes.
-    // Tear down the old display before releasing its Surface.
+    // A new available callback can represent a size/DPI update. Tear down
+    // the old Presentation/VirtualDisplay before releasing its Surface.
     detach();
     if (previous != null && previous != incoming) {
       try {
@@ -55,34 +55,21 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
   }
 
   @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-    // The callback's Surface identifies which generation is being destroyed.
-    // Do not enqueue cleanup: AndroidX destroys this Surface after this callback
-    // returns, so the VirtualDisplay must be detached synchronously here.
-    final Surface ending = c.getSurface();
-    final Surface active = currentSurface;
-
-    if (ending == null) {
-      Log.w("AmeerCarWeb", "Destroy callback has no Surface; active display left untouched");
-      return;
-    }
-
-    if (ending != active) {
-      Log.i("AmeerCarWeb", "Ignoring stale destroy callback for an older Surface");
-      try { ending.release(); } catch (Exception e) {
-        Log.w("AmeerCarWeb", "Stale Surface release failed", e);
-      }
-      return;
-    }
-
-    Log.i("AmeerCarWeb", "Destroying active Android Auto Surface synchronously");
+    // AppManager dispatches SurfaceCallback events on the main thread.
+    // A destroy callback ends the active Surface lifecycle; do not compare
+    // Surface wrapper identity because the host reconstructs parcelled objects.
+    Surface active = currentSurface;
     current = null;
     currentSurface = null;
+    Log.i("AmeerCarWeb", "Surface destroyed; detaching active presentation");
     detach();
-    try {
-      ending.release();
-      Log.i("AmeerCarWeb", "Active Android Auto Surface released");
-    } catch (Exception e) {
-      Log.w("AmeerCarWeb", "Active Surface release failed", e);
+    if (active != null) {
+      try {
+        active.release();
+        Log.i("AmeerCarWeb", "Released active Android Auto Surface");
+      } catch (Exception e) {
+        Log.w("AmeerCarWeb", "Active Surface release failed", e);
+      }
     }
   }
 
@@ -126,11 +113,10 @@ cb_start = source.find(start_token)
 cb_end = source.find("  };", cb_start)
 cb = source[cb_start:cb_end]
 required = [
-    "final Surface ending = c.getSurface();",
-    "if (ending != active)",
-    "Destroying active Android Auto Surface synchronously",
+    "Surface active = currentSurface;",
+    "Surface destroyed; detaching active presentation",
     "currentSurface = null;",
-    "ending.release();",
+    "active.release();",
 ]
 for token in required:
     if token not in cb:
@@ -142,10 +128,10 @@ if destroy_start < 0 or destroy_end < 0:
 destroy_cb = cb[destroy_start:destroy_end]
 if "main.post(() -> {" in destroy_cb:
     raise SystemExit("Surface destruction must not defer cleanup with main.post")
-if "activeAtCallback" in cb or "current != c" in cb:
-    raise SystemExit("Old Surface generation logic remains")
-if "Surface.isSameSurface" in cb or "getGenerationId()" in cb:
-    raise SystemExit("Unsupported Surface API found")
+if "ending != active" in cb or "activeAtCallback" in cb or "current != c" in cb:
+    raise SystemExit("Surface wrapper identity comparison remains")
+if "main.post(() -> {" in destroy_cb:
+    raise SystemExit("Surface destruction must remain synchronous")
 
 path.write_text(source)
-print("Applied synchronous, generation-aware Android Auto Surface teardown")
+print("Applied synchronous Surface lifecycle teardown without wrapper identity checks")
