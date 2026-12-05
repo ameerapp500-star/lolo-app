@@ -71,6 +71,10 @@ if not any(re.search(r"surfaceDpi\s*,\s*surface\s*,\s*DisplayManager\.VIRTUAL_DI
     raise SystemExit("createVirtualDisplay must set VIRTUAL_DISPLAY_FLAG_PRESENTATION for Presentation.show()")
 if "Display.FLAG_PRESENTATION" not in car_source:
     raise SystemExit("CarWebScreen must verify the runtime display presentation flag")
+if "private Surface displaySurface;" not in car_source:
+    car_source = car_source.replace("  private Surface currentSurface;\\n", "  private Surface currentSurface;\\n  private Surface displaySurface;\\n  private boolean currentSurfaceReleased;\\n", 1)
+if "displaySurface = surface;" not in car_source:
+    car_source = car_source.replace("      Display display = virtualDisplay.getDisplay();", "      displaySurface = surface;\\n      currentSurfaceReleased = false;\\n      Display display = virtualDisplay.getDisplay();", 1)
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
 cb_end = car_source.find("  };", cb_start)
 if cb_start < 0 or cb_end < 0:
@@ -78,50 +82,49 @@ if cb_start < 0 or cb_end < 0:
 callback = car_source[cb_start:cb_end]
 if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in callback:
     raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
-if "releaseTarget.release()" not in callback or "ending.release()" not in callback:
-    raise SystemExit("Every Android Auto Surface must be released after its VirtualDisplay is detached")
+if "displayOwnsSurface" not in callback:
+    raise SystemExit("Surface teardown must respect VirtualDisplay ownership")
 
-# SurfaceContainer instances are reconstructed across the host boundary, so
-# Java object identity is not a reliable key. More importantly, onSurfaceAvailable
-# can be delivered again while an earlier surface is being replaced. Never let a
-# delayed destroy callback tear down a newer, still-valid active Surface.
+# Follow the Android for Cars reference lifecycle: the Presentation is dismissed
+# and VirtualDisplay.release() owns release of the Surface attached to that display.
+# Do not independently release a Surface already released by its VirtualDisplay.
 destroy_sig = "@Override public void onSurfaceDestroyed(SurfaceContainer c) {"
 click_sig = "@Override public void onClick(float x, float y) {"
 destroy_start = car_source.find(destroy_sig)
 click_start = car_source.find(click_sig, destroy_start)
 if destroy_start < 0 or click_start < 0:
     raise SystemExit("Surface destroy/click callback boundaries not found")
-destroy_line_start = car_source.rfind("\n", 0, destroy_start) + 1
-click_line_start = car_source.rfind("\n", 0, click_start) + 1
+destroy_line_start = car_source.rfind("\\n", 0, destroy_start) + 1
+click_line_start = car_source.rfind("\\n", 0, click_start) + 1
 indent = car_source[destroy_line_start:destroy_start]
 destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
-  Surface ending = c.getSurface();
   Surface active = currentSurface;
-  // SurfaceContainer and Surface wrappers cross the host IPC boundary. Java
-  // reference identity is not a reliable way to decide which native surface
-  // is being destroyed. The host callback is the authoritative teardown event.
+  boolean displayOwnsSurface = virtualDisplay != null && displaySurface == active;
   current = null;
   currentSurface = null;
   detach();
-  try {
-    if (active != null) active.release();
-    if (ending != null && ending != active) ending.release();
-    Log.i("AmeerCarWeb", "Android Auto Surface destroyed: display detached and all Surface handles released");
-  } catch (Exception e) {
-    Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
+  if (active != null && !displayOwnsSurface && !currentSurfaceReleased) {
+    try {
+      active.release();
+      Log.i("AmeerCarWeb", "Released Android Auto Surface not owned by a VirtualDisplay");
+    } catch (Exception e) {
+      Log.w("AmeerCarWeb", "Android Auto Surface release failed", e);
+    }
   }
+  currentSurfaceReleased = true;
+  Log.i("AmeerCarWeb", "Android Auto Surface destroyed; Presentation dismissed and VirtualDisplay released");
 }"""
-destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
+destroy_callback = "\\n".join(indent + line if line else line for line in destroy_callback.split("\\n")) + "\\n"
 car_source = car_source[:destroy_line_start] + destroy_callback + car_source[click_line_start:]
 callback_start = car_source.find(destroy_sig)
 callback_end = car_source.find(click_sig, callback_start)
 callback = car_source[callback_start:callback_end]
 if "main.post(() -> {" in callback or "detach();" not in callback:
     raise SystemExit("Synchronous Surface teardown did not apply")
-if "currentSurface = null;" not in callback or "ending.release()" not in callback:
-    raise SystemExit("Surface references are not cleared and released")
-if "sameInstance" in callback or "activeInvalid" in callback:
-    raise SystemExit("Unreliable Surface wrapper identity test remains")
+if "displayOwnsSurface" not in callback or "ending.release()" in callback:
+    raise SystemExit("VirtualDisplay Surface ownership handling failed validation")
+if "currentSurfaceReleased = true;" not in callback:
+    raise SystemExit("Destroyed Surface release state is not recorded")
 
 # WebView.destroy() must happen only after detaching it from its parent ViewGroup.
 old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
@@ -144,4 +147,4 @@ car_source = car_source.replace(old_cleanup, new_cleanup, 1)
 if car_source.index("root.removeView(web)") > car_source.index("web.destroy()"):
     raise SystemExit("WebView is still destroyed before removal from its parent")
 car_path.write_text(car_source)
-print("Verified Presentation display flag, Surface lifecycle, and safe WebView teardown")
+print("Verified Presentation display flag, VirtualDisplay-owned Surface release, and safe WebView teardown")
