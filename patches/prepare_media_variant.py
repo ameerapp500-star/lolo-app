@@ -92,7 +92,7 @@ for permission in required_permissions:
     if not re.search(r'android:name=["\']' + re.escape(permission) + r'["\']', manifest_text):
         manifest_text = re.sub(
             r'(<application\b)',
-            '<uses-permission android:name="' + permission + '" />\n  \1',
+            lambda match: '<uses-permission android:name="' + permission + '" />\n  ' + match.group(1),
             manifest_text,
             count=1
         )
