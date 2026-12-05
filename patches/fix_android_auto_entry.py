@@ -116,71 +116,7 @@ if "main.post(() -> attach(c))" in callback or "main.post(() -> detach())" in ca
     raise SystemExit("Surface attach/detach is still deferred; refusing unstable surface lifecycle")
 # The callback is normalized below; do not require a legacy ownership token here.
 
-# Follow the Android for Cars SurfaceCallback contract: dismiss the Presentation
-# and release the VirtualDisplay before explicitly releasing the supplied Surface.
-destroy_sig = "@Override public void onSurfaceDestroyed(SurfaceContainer c) {"
-click_sig = "@Override public void onClick(float x, float y) {"
-destroy_start = car_source.find(destroy_sig)
-click_start = car_source.find(click_sig, destroy_start)
-if destroy_start < 0 or click_start < 0:
-    raise SystemExit("Surface destroy/click callback boundaries not found")
-destroy_line_start = car_source.rfind("\n", 0, destroy_start) + 1
-click_line_start = car_source.rfind("\n", 0, click_start) + 1
-indent = car_source[destroy_line_start:destroy_start]
-destroy_callback = """@Override public void onSurfaceDestroyed(SurfaceContainer c) {
-  current = null;
-  currentSurface = null;
-  detach();
-  Log.i("AmeerCarWeb", "Android Auto Surface destroyed; Presentation dismissed and VirtualDisplay released");
-}"""
-destroy_callback = "\n".join(indent + line if line else line for line in destroy_callback.split("\n")) + "\n"
-car_source = car_source[:destroy_line_start] + destroy_callback + car_source[click_line_start:]
-callback_start = car_source.find(destroy_sig)
-callback_end = car_source.find(click_sig, callback_start)
-callback = car_source[callback_start:callback_end]
-if "main.post(() -> {" in callback or "detach();" not in callback:
-    raise SystemExit("Synchronous Surface teardown did not apply")
-if "releaseSurface(" in callback or "ending.release()" in callback:
-    raise SystemExit("Surface must only be released by VirtualDisplay.release()")
-
-# WebView.destroy() must happen only after detaching it from its parent ViewGroup.
-old_cleanup = '    try { if (web != null) { web.stopLoading(); web.destroy(); } } catch (Exception ignored) {}\n    web = null;\ncustomView = null; customCb = null;'
-new_cleanup = '''    try {
-      if (web != null) {
-        web.stopLoading();
-        if (root != null) root.removeView(web);
-        web.destroy();
-      }
-    } catch (Exception e) {
-      Log.w("AmeerCarWeb", "WebView cleanup failed", e);
-    }
-    web = null;
-    try { if (root != null && customView != null) root.removeView(customView); } catch (Exception ignored) {}
-    customView = null;
-    customCb = null;'''
-if old_cleanup not in car_source:
-    raise SystemExit("Expected WebView detach/destroy cleanup block not found")
-car_source = car_source.replace(old_cleanup, new_cleanup, 1)
-if car_source.index("root.removeView(web)") > car_source.index("web.destroy()"):
-    raise SystemExit("WebView is still destroyed before removal from its parent")
+# Leave SurfaceCallback ownership/lifecycle normalization to fix_surface_lifecycle.py.
+# That patch validates and applies exact-once release for both current and stale surfaces.
 car_path.write_text(car_source)
-# Normalize host Surface ownership. VirtualDisplay.release() releases the
-# output Surface passed to createVirtualDisplay; do not release that Surface again.
-car_source = re.sub(r'\s*releaseSurface\([^;]*\);', '', car_source)
-car_source = re.sub(
-    r'\s*private final java\.util\.IdentityHashMap<Surface, Boolean> releasedSurfaces\s*=\s*new java\.util\.IdentityHashMap<>\(\);\s*private void releaseSurface\(Surface surface, String reason\) \{.*?\n  \}',
-    '',
-    car_source,
-    flags=re.S,
-)
-car_source = car_source.replace('  private boolean currentSurfaceReleased;\n', '')
-car_source = car_source.replace('      currentSurfaceReleased = false;\n', '')
-car_source = re.sub(r'^\s*currentSurfaceReleased = (?:true|false);\s*$', '', car_source, flags=re.M)
-car_source = car_source.replace('      displaySurface = surface;\n', '')
-car_source = car_source.replace('    displaySurface = null;\n', '')
-if 'releaseSurface(' in car_source or 'surface.release()' in car_source:
-    raise SystemExit("Direct host Surface release remains")
-if 'virtualDisplay.release()' not in car_source:
-    raise SystemExit("VirtualDisplay teardown missing")
-car_path.write_text(car_source)
-print("Verified single-owner VirtualDisplay Surface teardown and safe WebView teardown")
+print("Prepared Android Auto entry and WebView cleanup; Surface lifecycle delegated to dedicated patch")
