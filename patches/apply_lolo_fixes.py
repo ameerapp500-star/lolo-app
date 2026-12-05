@@ -301,7 +301,7 @@ manifest_tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 
 # Normalize every source-set copy, including debug/release overlays. Android
 # resource merging gives variant resources precedence over main resources.
-descriptor_content = '<?xml version="1.0" encoding="utf-8"?>\n<automotiveApp>\n    <uses name="template" />\n</automotiveApp>\n'
+descriptor_content = '<?xml version="1.0" encoding="utf-8"?>\n<automotiveApp>\n    <uses name="media" />\n    <uses name="template" />\n</automotiveApp>\n'
 descriptor_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
 main_descriptor = Path("app/src/main/res/xml/automotive_app_desc.xml")
 if main_descriptor not in descriptor_paths:
