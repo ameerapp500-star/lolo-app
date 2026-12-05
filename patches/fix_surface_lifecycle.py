@@ -139,13 +139,13 @@ imports_anchor = "import androidx.car.app.SurfaceContainer;\n"
 if imports_anchor not in source:
     raise SystemExit("SurfaceContainer import anchor missing")
 if "import androidx.lifecycle.Lifecycle;" not in source:
-    source = source.replace(imports_anchor, imports_anchor + "import androidx.lifecycle.Lifecycle;\\nimport androidx.lifecycle.LifecycleEventObserver;\\n", 1)
+    source = source.replace(imports_anchor, imports_anchor + "import androidx.lifecycle.Lifecycle;\nimport androidx.lifecycle.LifecycleEventObserver;\n", 1)
 
-field_anchor = "  private Surface currentSurface;\\n"
+field_anchor = "  private Surface currentSurface;\n"
 if field_anchor not in source:
     raise SystemExit("currentSurface field anchor missing")
 if "private boolean screenDestroyed;" not in source:
-    source = source.replace(field_anchor, field_anchor + "  private boolean screenDestroyed;\\n", 1)
+    source = source.replace(field_anchor, field_anchor + "  private boolean screenDestroyed;\n", 1)
 
 ctor_anchor = """  CarWebScreen(CarContext context) {
     super(context);
