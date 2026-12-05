@@ -11,6 +11,7 @@ if desc not in desc_paths:
 descriptor_text = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
+    '    <uses name="media" />\n'
     '    <uses name="template" />\n'
     '</automotiveApp>\n'
 )
@@ -48,14 +49,14 @@ if "androidx.car.app.CarAppService" not in actions:
 if "androidx.car.app.category.NAVIGATION" not in categories:
     raise SystemExit("MapsCarAppService is not registered as a navigation car app")
 
-# Verify every source-set descriptor advertises both implemented capabilities.
+# Verify both capabilities needed for Android Auto custom-app visibility.
 for descriptor_path in desc_paths:
     desc_root = ET.parse(descriptor_path).getroot()
     uses = [x.get("name") for x in desc_root.findall("uses")]
-    if uses != ["template"]:
-        raise SystemExit("Android Auto NAVIGATION app descriptor must advertise template only: "
+    if uses != ["media", "template"]:
+        raise SystemExit("Android Auto descriptor must advertise media and template: "
                          + str(descriptor_path) + " found " + repr(uses))
-print("Android Auto descriptor verified: template only; NAVIGATION CarAppService is present")
+print("Android Auto descriptor verified: media + template capabilities are present")
 
 
 # Presentation.show() requires the backing display to advertise FLAG_PRESENTATION.
