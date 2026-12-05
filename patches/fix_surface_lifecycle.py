@@ -124,7 +124,10 @@ source = source[:attach_start] + attach_block + source[attach_end:]
 cb_start = source.find(start_token)
 cb_end = source.find("  };", cb_start)
 cb = source[cb_start:cb_end]
-if "previous.release()" not in cb or "ending.release()" not in cb or "currentSurface = null" not in cb:
+if ("previous.release()" not in cb
+    or "activeSurface.release()" not in cb
+    or "callbackSurface.release()" not in cb
+    or "currentSurface = null" not in cb):
     raise SystemExit("Surface ownership and release lifecycle validation failed")
 if "ownsActive" in cb or "c.getSurface() ==" in cb:
     raise SystemExit("Destroy callback still relies on reconstructed Surface wrapper identity")
