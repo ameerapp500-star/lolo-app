@@ -54,21 +54,12 @@ callback = """private final SurfaceCallback surfaceCallback = new SurfaceCallbac
   }
 
   @Override public void onSurfaceDestroyed(SurfaceContainer c) {
-    // The host may deliver a delayed destroy callback after a newer surface
-    // has already become active. Compare native Surface identity, not wrapper
-    // object identity, and never tear down a newer active display.
+    // Surface has no public isSameSurface API in the compile SDK.
+    // SurfaceContainer identity identifies the exact active callback generation;
+    // a delayed callback for an older container must not tear down the new one.
     Surface callbackSurface = c.getSurface();
     Surface activeSurface = currentSurface;
-    boolean matchesActive = false;
-    if (activeSurface != null && callbackSurface != null) {
-      if (Build.VERSION.SDK_INT >= 29) {
-        try { matchesActive = Surface.isSameSurface(activeSurface, callbackSurface); }
-        catch (Exception ignored) { matchesActive = activeSurface == callbackSurface; }
-      } else {
-        matchesActive = activeSurface == callbackSurface;
-      }
-    }
-    if (!matchesActive) {
+    if (current != c || activeSurface == null) {
       Log.i("AmeerCarWeb", "Ignoring stale surface-destroy callback; active surface preserved");
       if (callbackSurface != null && callbackSurface != activeSurface) {
         try { callbackSurface.release(); } catch (Exception ignored) {}
