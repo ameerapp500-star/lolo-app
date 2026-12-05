@@ -195,6 +195,7 @@ avail_replacement = r"""\1@Override public void onSurfaceAvailable(SurfaceContai
 \1    Log.w("AmeerCarWeb", "Ignoring Surface after Screen destruction");
 \1    return;
 \1  }"""
+source, guard_count = re.subn(avail_pattern, avail_replacement, source, count=1)
 
 if guard_count != 1:
     raise SystemExit("onSurfaceAvailable guard regex did not match exactly once")
