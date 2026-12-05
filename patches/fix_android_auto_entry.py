@@ -75,6 +75,24 @@ if "private Surface displaySurface;" not in car_source:
     car_source = car_source.replace("  private Surface currentSurface;\\n", "  private Surface currentSurface;\\n  private Surface displaySurface;\\n  private boolean currentSurfaceReleased;\\n", 1)
 if "displaySurface = surface;" not in car_source:
     car_source = car_source.replace("      Display display = virtualDisplay.getDisplay();", "      displaySurface = surface;\\n      currentSurfaceReleased = false;\\n      Display display = virtualDisplay.getDisplay();", 1)
+
+# VirtualDisplay.release() releases the output Surface attached to it. Track
+# that ownership so callers never release the same Surface a second time.
+old_vd_cleanup = """    try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Exception ignored) {}
+    virtualDisplay = null;"""
+new_vd_cleanup = """    if (virtualDisplay != null) {
+      try { virtualDisplay.release(); } catch (Exception e) {
+        Log.w("AmeerCarWeb", "VirtualDisplay release failed", e);
+      }
+      if (displaySurface != null && displaySurface == currentSurface) {
+        currentSurfaceReleased = true;
+      }
+    }
+    virtualDisplay = null;
+    displaySurface = null;"""
+if old_vd_cleanup not in car_source:
+    raise SystemExit("VirtualDisplay cleanup block not found")
+car_source = car_source.replace(old_vd_cleanup, new_vd_cleanup, 1)
 cb_start = car_source.find("private final SurfaceCallback surfaceCallback")
 cb_end = car_source.find("  };", cb_start)
 if cb_start < 0 or cb_end < 0:
