@@ -50,6 +50,7 @@ jobs:
         working-directory: media-project
         run: |
           python3 "$GITHUB_WORKSPACE/patches/prepare_media_variant.py"
+          python3 "$GITHUB_WORKSPACE/patches/harden_media_service.py"
 
       - name: Build media APK
         working-directory: media-project
