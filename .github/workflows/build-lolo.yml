@@ -1,11 +1,11 @@
 name: Build APK
-# Run after correcting the Android Auto host Surface ownership check.
-# Keep the template-only entry separate from the media browser; rebuild the corrected APK.
+# Experimental projection CarActivity entry, based on the working AA Car Play Video service pattern.
 
 on:
   push:
     branches:
       - main
+      - experiment/projection-caractivity
   workflow_dispatch:
 
 permissions:
@@ -54,10 +54,19 @@ jobs:
       - name: Apply Lolo fixes to extracted source
         working-directory: extracted/car-screens-main
         run: |
+          set -euo pipefail
+          mkdir -p app/libs
+          SDK_BASE="https://raw.githubusercontent.com/xuanthanhtn96/AACast-Doudou/155cf0cbc1c361ecf836b96b89c8603eb64e38a5/app/libs"
+          curl -fsSL "$SDK_BASE/aasdk-legacy.jar" -o app/libs/aasdk-legacy.jar
+          curl -fsSL "$SDK_BASE/aasdk-legacy.dex" -o app/libs/aasdk-legacy.dex
+          test "$(git hash-object app/libs/aasdk-legacy.jar)" = "316cdfb6b52f1b85bf3fb5c99c35b14b07094006"
+          test "$(git hash-object app/libs/aasdk-legacy.dex)" = "782f6cafbfbed23001a862c5823205f421710596"
+          python3 "$GITHUB_WORKSPACE/patches/prepare_legacy_car_sdk.py"
           python3 "$GITHUB_WORKSPACE/patches/apply_lolo_fixes.py"
           python3 "$GITHUB_WORKSPACE/patches/fix_android_auto_entry.py"
           python3 "$GITHUB_WORKSPACE/patches/fix_surface_lifecycle.py"
           python3 "$GITHUB_WORKSPACE/patches/fix_car_bridge_ownership.py"
+          python3 "$GITHUB_WORKSPACE/patches/add_projection_car_activity.py"
 
       - name: Generate Lolo source diagnostic
         working-directory: extracted/car-screens-main
@@ -100,20 +109,30 @@ jobs:
           test -x "$AAPT"
           test -x "$APKSIGNER"
           "$AAPT" dump xmltree "$APK" res/xml/automotive_app_desc.xml | tee /tmp/lolo-descriptor-check.txt
-          # The Lolo car UI must launch through CarAppService (template).
-          # Keep AutoService in the manifest for media playback, but do not
-          # advertise media here because Android Auto routes to its placeholder.
+          # Match the reference app's four advertised Android Auto capabilities.
+          grep -q 'name="media"' /tmp/lolo-descriptor-check.txt
+          grep -q 'name="navigation"' /tmp/lolo-descriptor-check.txt
+          grep -q 'name="projection"' /tmp/lolo-descriptor-check.txt
           grep -q 'name="template"' /tmp/lolo-descriptor-check.txt
-          if grep -q 'name="media"' /tmp/lolo-descriptor-check.txt; then
-            echo "ERROR: media capability would route Android Auto to Radio/Music instead of Lolo"
-            exit 1
-          fi
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml | tee /tmp/lolo-manifest-check.txt
           grep -q 'MapsCarAppService' /tmp/lolo-manifest-check.txt
           grep -q 'androidx.car.app.CarAppService' /tmp/lolo-manifest-check.txt
           grep -q 'androidx.car.app.category.NAVIGATION' /tmp/lolo-manifest-check.txt
+          grep -q 'LoloCarActivityService' /tmp/lolo-manifest-check.txt
+          grep -q 'com.google.android.apps.auto.sdk.CarActivityService' /tmp/lolo-manifest-check.txt
+          grep -q 'CATEGORY_PROJECTION' /tmp/lolo-manifest-check.txt
+          grep -q 'LoloCarActivity' /tmp/lolo-manifest-check.txt
           grep -q 'AutoService' /tmp/lolo-manifest-check.txt
           grep -q 'android.media.browse.MediaBrowserService' /tmp/lolo-manifest-check.txt
+          mkdir -p /tmp/lolo-final-dex
+          unzip -q "$APK" 'classes*.dex' -d /tmp/lolo-final-dex
+          for DEX in /tmp/lolo-final-dex/classes*.dex; do
+            if strings "$DEX" | grep -q 'Lcom/google/android/apps/auto/sdk/CarActivityService;'; then
+              SDK_DEX_FOUND=1
+              break
+            fi
+          done
+          test "${SDK_DEX_FOUND:-0}" = "1"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
           echo "FINAL APK CHECKS PASSED"
