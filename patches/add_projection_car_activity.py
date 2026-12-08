@@ -24,6 +24,12 @@ source = source.replace("private final CarContext context;", "private final Cont
 source = source.replace("CarBridge(CarContext c, WebView w, Handler h, PlayerView p)", "CarBridge(Context c, WebView w, Handler h, PlayerView p)", 1)
 if "private final Context context;" not in source or "CarBridge(Context c, WebView w, Handler h, PlayerView p)" not in source:
     raise SystemExit("Could not generalize CarBridge to Android Context")
+source = source.replace("final class CarBridge {", "public static final class CarBridge {", 1)
+source = source.replace(
+    "IconCompat.createWithResource(getCarContext(), resId)",
+    "IconCompat.createWithResource(getCarContext().getResources(), getCarContext().getPackageName(), resId)",
+    1
+)
 
 old_nav = """        context.startCarApp(nav);
         return;"""
@@ -99,7 +105,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
-import android.view.WindowManager;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.ValueCallback;
@@ -129,22 +134,19 @@ public final class LoloCarActivity extends CarActivity {
   private static final String TAG = "LoloProjection";
   private static final String INDEX = "file:///android_asset/index.html";
   private static final String LOCAL_FILE_PREFIX = "https://localfile.invalid/";
-  private static final int FILE_CHOOSER_REQUEST = 4812;
 
   private final Handler main = new Handler(Looper.getMainLooper());
   private FrameLayout root;
   private WebView web;
   private PlayerView playerView;
-  private CarBridge bridge;
+  private CarWebScreen.CarBridge bridge;
   private View customView;
   private WebChromeClient.CustomViewCallback customViewCallback;
-  private ValueCallback<Uri[]> fileChooserCallback;
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-
     root = new FrameLayout(this);
+    root.setKeepScreenOn(true);
     web = new WebView(this);
     playerView = new PlayerView(this);
     playerView.setUseController(true);
@@ -171,7 +173,7 @@ public final class LoloCarActivity extends CarActivity {
     web.setHorizontalScrollBarEnabled(false);
     web.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
-    bridge = new CarBridge(this, web, main, playerView);
+    bridge = new CarWebScreen.CarBridge(this, web, main, playerView);
     CarWebScreen.activeBridge = bridge;
     web.addJavascriptInterface(bridge, "Android");
 
@@ -196,15 +198,9 @@ public final class LoloCarActivity extends CarActivity {
       }
       @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                                   FileChooserParams params) {
-        if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
-        fileChooserCallback = callback;
-        try {
-          startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
-          return true;
-        } catch (Exception e) {
-          fileChooserCallback = null;
-          return false;
-        }
+        // CarActivity is not an Android Activity; app-specific pickers use MainActivity.
+        callback.onReceiveValue(null);
+        return false;
       }
     });
 
@@ -376,14 +372,6 @@ public final class LoloCarActivity extends CarActivity {
     super.onPause();
   }
 
-  @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-    super.onActivityResult(requestCode, resultCode, data);
-    if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
-      fileChooserCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
-      fileChooserCallback = null;
-    }
-  }
-
   @Override public void onBackPressed() {
     if (customView != null) {
       exitCustomView();
@@ -405,16 +393,12 @@ public final class LoloCarActivity extends CarActivity {
     web.evaluateJavascript("carBack()", value -> {
       if ("false".equals(value) || "null".equals(value)) {
         if (web != null && web.canGoBack()) web.goBack();
-        else finish();
+        else super.onBackPressed();
       }
     });
   }
 
   @Override public void onDestroy() {
-    if (fileChooserCallback != null) {
-      fileChooserCallback.onReceiveValue(null);
-      fileChooserCallback = null;
-    }
     if (CarWebScreen.activeBridge == bridge) CarWebScreen.activeBridge = null;
     if (bridge != null) {
       bridge.release();
