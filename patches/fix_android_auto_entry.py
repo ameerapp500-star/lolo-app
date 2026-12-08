@@ -1,9 +1,8 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-# Keep both capabilities declared: Android Auto's custom-app launcher
-# previously exposed Lolo only when the media capability was present.
-# The media browser and template navigation services remain separately registered.
+# Match the working AA Car Play Video registration pattern. The projection
+# CarActivity is the full-screen entry point; media and template remain separate services.
 desc = Path("app/src/main/res/xml/automotive_app_desc.xml")
 desc_paths = list(Path("app/src").rglob("automotive_app_desc.xml"))
 if desc not in desc_paths:
@@ -11,6 +10,9 @@ if desc not in desc_paths:
 descriptor_text = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<automotiveApp>\n'
+    '    <uses name="media" />\n'
+    '    <uses name="navigation" />\n'
+    '    <uses name="projection" />\n'
     '    <uses name="template" />\n'
     '</automotiveApp>\n'
 )
@@ -48,17 +50,16 @@ if "androidx.car.app.CarAppService" not in actions:
 if "androidx.car.app.category.NAVIGATION" not in categories:
     raise SystemExit("MapsCarAppService is not registered as a navigation car app")
 
-# The car entry point is the template Navigation CarAppService.
-# Keep AutoService registered for media playback, but do not advertise the
-# media capability to Android Auto: doing so routes the launcher to the
-# Radio/Music MediaBrowserService instead of the Lolo template screen.
+# The projection CarActivity is the custom-app full-screen entry point.
+# Keep the independent media browser and AndroidX template services registered too.
+expected_uses = ["media", "navigation", "projection", "template"]
 for descriptor_path in desc_paths:
     desc_root = ET.parse(descriptor_path).getroot()
     uses = [x.get("name") for x in desc_root.findall("uses")]
-    if uses != ["template"]:
-        raise SystemExit("Android Auto descriptor must advertise template only: "
+    if uses != expected_uses:
+        raise SystemExit("Android Auto descriptor capabilities mismatch: "
                          + str(descriptor_path) + " found " + repr(uses))
-print("Android Auto descriptor verified: template-only car entry; media service retained but not advertised")
+print("Android Auto descriptor verified: media, navigation, projection, template")
 
 
 # Follow the official Android for Cars virtual-display example exactly:
