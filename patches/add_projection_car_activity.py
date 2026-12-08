@@ -25,11 +25,6 @@ source = source.replace("CarBridge(CarContext c, WebView w, Handler h, PlayerVie
 if "private final Context context;" not in source or "CarBridge(Context c, WebView w, Handler h, PlayerView p)" not in source:
     raise SystemExit("Could not generalize CarBridge to Android Context")
 source = source.replace("final class CarBridge {", "public static final class CarBridge {", 1)
-source = source.replace(
-    "IconCompat.createWithResource(getCarContext(), resId)",
-    "IconCompat.createWithResource(getCarContext().getResources(), getCarContext().getPackageName(), resId)",
-    1
-)
 
 old_nav = """        context.startCarApp(nav);
         return;"""
