@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import zipfile
 
 jar = Path("app/libs/aasdk-legacy.jar")
 dex = Path("app/libs/aasdk-legacy.dex")
@@ -10,13 +11,34 @@ build = Path("app/build.gradle")
 if not build.exists():
     raise SystemExit("Expected app/build.gradle (Groovy) was not found")
 
+# The published SDK jar also carries compatibility classes. Keep only the
+# proprietary CarActivity API package on javac's classpath so it cannot shadow
+# the app's actual AndroidX CarContext/IconCompat dependencies.
+filtered_jar = Path("app/libs/aasdk-legacy-compile.jar")
+with zipfile.ZipFile(jar, "r") as zin:
+    sdk_classes = [
+        name for name in zin.namelist()
+        if name.startswith("com/google/android/apps/auto/sdk/") and name.endswith(".class")
+    ]
+    required = {
+        "com/google/android/apps/auto/sdk/CarActivity.class",
+        "com/google/android/apps/auto/sdk/CarActivityService.class",
+    }
+    if not required.issubset(set(sdk_classes)):
+        raise SystemExit("Legacy SDK jar does not contain the required CarActivity classes")
+    with zipfile.ZipFile(filtered_jar, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for name in sdk_classes:
+            zout.writestr(name, zin.read(name))
+print("Filtered compile SDK classes:", len(sdk_classes))
+
 source = build.read_text()
-if "compileOnly files('libs/aasdk-legacy.jar')" not in source:
+if "compileOnly files('libs/aasdk-legacy-compile.jar')" not in source:
+    source = source.replace("compileOnly files('libs/aasdk-legacy.jar')", "", 1)
     match = re.search(r"(?m)^dependencies\s*\{", source)
     if not match:
         raise SystemExit("Could not locate app dependencies block")
     pos = match.end()
-    source = source[:pos] + "\n    // Compile against the legacy Android Auto CarActivity API.\n    compileOnly files('libs/aasdk-legacy.jar')\n" + source[pos:]
+    source = source[:pos] + "\n    // Compile against the isolated legacy Android Auto CarActivity API.\n    compileOnly files('libs/aasdk-legacy-compile.jar')\n" + source[pos:]
 
 marker = "LOLO_LEGACY_CAR_ACTIVITY_SDK_MERGE"
 if marker not in source:
