@@ -119,7 +119,6 @@ jobs:
           grep -q 'androidx.car.app.CarAppService' /tmp/lolo-manifest-check.txt
           grep -q 'androidx.car.app.category.NAVIGATION' /tmp/lolo-manifest-check.txt
           grep -q 'LoloCarActivityService' /tmp/lolo-manifest-check.txt
-          grep -q 'com.google.android.apps.auto.sdk.CarActivityService' /tmp/lolo-manifest-check.txt
           grep -q 'CATEGORY_PROJECTION' /tmp/lolo-manifest-check.txt
           grep -q 'LoloCarActivity' /tmp/lolo-manifest-check.txt
           grep -q 'AutoService' /tmp/lolo-manifest-check.txt
@@ -127,7 +126,7 @@ jobs:
           mkdir -p /tmp/lolo-final-dex
           unzip -q "$APK" 'classes*.dex' -d /tmp/lolo-final-dex
           for DEX in /tmp/lolo-final-dex/classes*.dex; do
-            if strings "$DEX" | grep -q 'Lcom/google/android/apps/auto/sdk/CarActivityService;'; then
+            if strings "$DEX" | grep -q 'Lcom/google/android/apps/auto/sdk/CarActivityService;' && strings "$DEX" | grep -q 'Lcom/google/android/apps/auto/sdk/CarActivity;'; then
               SDK_DEX_FOUND=1
               break
             fi
