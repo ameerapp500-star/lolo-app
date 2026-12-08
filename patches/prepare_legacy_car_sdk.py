@@ -18,11 +18,16 @@ filtered_jar = Path("app/libs/aasdk-legacy-compile.jar")
 with zipfile.ZipFile(jar, "r") as zin:
     sdk_classes = [
         name for name in zin.namelist()
-        if name.startswith("com/google/android/apps/auto/sdk/") and name.endswith(".class")
+        if (
+            name.startswith("com/google/android/apps/auto/sdk/")
+            or name.startswith("com/google/android/gms/car/")
+        ) and name.endswith(".class")
     ]
     required = {
         "com/google/android/apps/auto/sdk/CarActivity.class",
         "com/google/android/apps/auto/sdk/CarActivityService.class",
+        "com/google/android/gms/car/e.class",
+        "com/google/android/gms/car/d.class",
     }
     if not required.issubset(set(sdk_classes)):
         raise SystemExit("Legacy SDK jar does not contain the required CarActivity classes")
